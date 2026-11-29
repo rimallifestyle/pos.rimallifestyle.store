@@ -145,6 +145,24 @@ export async function saveSale(data: any) {
       }
     }
 
+    // Double-order prevention: Check if an identical sale was created within the last 6 seconds
+    const recentDuplicate = await Sale.findOne({
+      outletId: outletId || null,
+      total: data.total,
+      paymentMethod: data.paymentMethod === 'Cash' ? 'CASH' : data.paymentMethod === 'MFS' ? 'MFS' : 'CARD',
+      createdAt: { $gte: new Date(Date.now() - 6000) }
+    }).sort({ createdAt: -1 });
+
+    if (recentDuplicate) {
+      const incomingSkus = (data.items || []).map((i: any) => `${i.sku || i.productId}_${i.quantity}`).sort().join('|');
+      const recentSkus = (recentDuplicate.items || []).map((i: any) => `${i.sku || i.productId}_${i.quantity}`).sort().join('|');
+
+      if (incomingSkus === recentSkus) {
+        console.warn(`[saveSale] Duplicate sale request detected & blocked. Returning existing invoice: ${recentDuplicate.invoiceId}`);
+        return { success: true, invoiceId: recentDuplicate.invoiceId };
+      }
+    }
+
     // Create Sale invoiceId
     const invoiceId = `INV-${Math.floor(100000 + Math.random() * 900000)}`;
     

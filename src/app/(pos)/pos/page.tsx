@@ -39,6 +39,8 @@ export default function POSPage() {
   const [paymentProvider, setPaymentProvider] = useState('Visa / MC');
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [showReceiptModal, setShowReceiptModal] = useState(false);
+  const [isSubmittingPayment, setIsSubmittingPayment] = useState(false);
+  const isSubmittingPaymentRef = useRef(false);
   const [showCustomerModal, setShowCustomerModal] = useState(false);
   const [showHeldOrdersModal, setShowHeldOrdersModal] = useState(false);
   const [heldOrders, setHeldOrders] = useState<any[]>([]);
@@ -168,6 +170,26 @@ export default function POSPage() {
   const subtotal = cartItems.reduce((sum, item) => sum + (item.price * item.qty), 0);
   const tax = posSettings.vatEnabled ? Math.round(subtotal * (posSettings.vatPercentage / 100)) : 0;
   const total = subtotal + tax - discountValue;
+
+  // Customer label on sales receipt: Name if saved/entered, otherwise Phone number
+  const getReceiptCustomerDisplay = () => {
+    if (customerName) {
+      const n = customerName.trim();
+      const lower = n.toLowerCase();
+      const isPlaceholder = 
+        lower === '' ||
+        lower === 'walk-in customer' ||
+        lower === 'walk in customer' ||
+        lower === 'walk-in' ||
+        lower === 'walk in' ||
+        /^customer\s*\d{4}$/i.test(lower);
+
+      if (!isPlaceholder) {
+        return n;
+      }
+    }
+    return customerPhone ? customerPhone.trim() : '';
+  };
 
   const handleAddToCart = (product: any) => {
     if (product.stock <= 0) {
@@ -426,75 +448,88 @@ export default function POSPage() {
 
   // Handle Confirm Payment
   const handleConfirmPayment = async () => {
+    // Immediate synchronous lock against double clicks / accidental multiple submits
+    if (isSubmittingPaymentRef.current) return;
     if (cartItems.length === 0) {
       toast.error('Cart is empty');
       return;
     }
-    
-    // Auto-save new customer if phone is 11 digits and not already a member
-    if (customerPhone.length === 11 && !membershipStatus) {
-      try {
-        const tierToUse = newCustomerTier || membershipTiers.find((t: any) => t.isDefault)?.name || 'Regular';
-        const tierObj = membershipTiers.find((t: any) => t.name === tierToUse);
-        await createCustomer({
-          name: customerName,
-          phone: customerPhone,
-          tier: tierToUse,
-          discountPercent: tierObj ? tierObj.discount : 0
-        });
-      } catch (error) {
-        console.error('Failed to auto-save customer:', error);
+
+    isSubmittingPaymentRef.current = true;
+    setIsSubmittingPayment(true);
+
+    try {
+      // Auto-save new customer if phone is 11 digits and not already a member
+      if (customerPhone.length === 11 && !membershipStatus) {
+        try {
+          const tierToUse = newCustomerTier || membershipTiers.find((t: any) => t.isDefault)?.name || 'Regular';
+          const tierObj = membershipTiers.find((t: any) => t.name === tierToUse);
+          await createCustomer({
+            name: customerName,
+            phone: customerPhone,
+            tier: tierToUse,
+            discountPercent: tierObj ? tierObj.discount : 0
+          });
+        } catch (error) {
+          console.error('Failed to auto-save customer:', error);
+        }
       }
-    }
-    
-    // Save Sale to Backend
-    const saleData = {
-      customerName,
-      customerPhone,
-      items: cartItems.map(i => ({ productId: i.productId, sku: i.sku, quantity: i.qty, price: i.price })),
-      subtotal,
-      discount: discountValue,
-      total,
-      paymentMethod: paymentType,
-      paymentProvider
-    };
-    
-    const result = await saveSale(saleData);
-    if (result.success) {
-      // Immediately deduct stock locally in POS products list
-      const soldItemsMap = new Map<string, number>();
-      cartItems.forEach(item => {
-        soldItemsMap.set(item.id, (soldItemsMap.get(item.id) || 0) + item.qty);
-        if (item.sku) {
-          soldItemsMap.set(item.sku, (soldItemsMap.get(item.sku) || 0) + item.qty);
-        }
-      });
-
-      setProducts(prevProducts =>
-        prevProducts.map(p => {
-          const soldQty = soldItemsMap.get(p.id) || (p.sku ? soldItemsMap.get(p.sku) : 0) || 0;
-          if (soldQty > 0) {
-            return {
-              ...p,
-              stock: Math.max(0, (Number(p.stock) || 0) - soldQty)
-            };
+      
+      // Save Sale to Backend
+      const saleData = {
+        customerName,
+        customerPhone,
+        items: cartItems.map(i => ({ productId: i.productId, sku: i.sku, quantity: i.qty, price: i.price })),
+        subtotal,
+        discount: discountValue,
+        total,
+        paymentMethod: paymentType,
+        paymentProvider
+      };
+      
+      const result = await saveSale(saleData);
+      if (result.success) {
+        // Immediately deduct stock locally in POS products list
+        const soldItemsMap = new Map<string, number>();
+        cartItems.forEach(item => {
+          soldItemsMap.set(item.id, (soldItemsMap.get(item.id) || 0) + item.qty);
+          if (item.sku) {
+            soldItemsMap.set(item.sku, (soldItemsMap.get(item.sku) || 0) + item.qty);
           }
-          return p;
-        })
-      );
+        });
 
-      setCompletedInvoiceId(result.invoiceId || '');
-      setShowPaymentModal(false); 
-      setShowReceiptModal(true); 
+        setProducts(prevProducts =>
+          prevProducts.map(p => {
+            const soldQty = soldItemsMap.get(p.id) || (p.sku ? soldItemsMap.get(p.sku) : 0) || 0;
+            if (soldQty > 0) {
+              return {
+                ...p,
+                stock: Math.max(0, (Number(p.stock) || 0) - soldQty)
+              };
+            }
+            return p;
+          })
+        );
 
-      // Background sync to ensure complete synchronization with database
-      getPosProducts().then(fresh => {
-        if (fresh && Array.isArray(fresh) && fresh.length > 0) {
-          setProducts(fresh);
-        }
-      }).catch(err => console.error('Failed to sync POS products:', err));
-    } else {
-      toast.error('Failed to save sale. Please try again.');
+        setCompletedInvoiceId(result.invoiceId || '');
+        setShowPaymentModal(false); 
+        setShowReceiptModal(true); 
+
+        // Background sync to ensure complete synchronization with database
+        getPosProducts().then(fresh => {
+          if (fresh && Array.isArray(fresh) && fresh.length > 0) {
+            setProducts(fresh);
+          }
+        }).catch(err => console.error('Failed to sync POS products:', err));
+      } else {
+        toast.error(result.error || 'Failed to save sale. Please try again.');
+      }
+    } catch (err: any) {
+      console.error('Payment error:', err);
+      toast.error('Payment processing failed. Please try again.');
+    } finally {
+      setIsSubmittingPayment(false);
+      isSubmittingPaymentRef.current = false;
     }
   };
 
@@ -1193,7 +1228,13 @@ export default function POSPage() {
       {showPaymentModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/40 backdrop-blur-sm p-4">
           <div className="bg-white rounded-[24px] p-6 sm:p-8 w-full max-w-[400px] shadow-2xl relative animate-in fade-in zoom-in duration-200">
-            <button onClick={() => setShowPaymentModal(false)} className="absolute top-5 right-5 text-gray-400 hover:text-gray-900"><X className="w-5 h-5" /></button>
+            <button 
+              onClick={() => setShowPaymentModal(false)} 
+              disabled={isSubmittingPayment}
+              className="absolute top-5 right-5 text-gray-400 hover:text-gray-900 disabled:opacity-40 transition-opacity"
+            >
+              <X className="w-5 h-5" />
+            </button>
             <h2 className="text-[20px] font-bold text-gray-900 mb-6 flex items-center gap-2">
               {paymentType === 'Cash' ? <Banknote className="w-5 h-5 text-[#33040D]" /> : <CreditCard className="w-5 h-5 text-[#33040D]" />} 
               {paymentType === 'Cash' ? 'Cash Payment' : 'Digital Payment'}
@@ -1234,9 +1275,18 @@ export default function POSPage() {
               </div>
               <button 
                 onClick={handleConfirmPayment}
-                className="w-full py-3.5 bg-[#33040D] text-white rounded-[16px] font-bold text-[15px] shadow-[0_8px_20px_rgba(51,4,13,0.25)] hover:shadow-[0_8px_25px_rgba(51,4,13,0.35)] hover:-translate-y-0.5 transition-all flex items-center justify-center gap-2"
+                disabled={isSubmittingPayment}
+                className="w-full py-3.5 bg-[#33040D] text-white rounded-[16px] font-bold text-[15px] shadow-[0_8px_20px_rgba(51,4,13,0.25)] hover:shadow-[0_8px_25px_rgba(51,4,13,0.35)] transition-all flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
               >
-                <CheckCircle2 className="w-5 h-5" /> Confirm Payment
+                {isSubmittingPayment ? (
+                  <>
+                    <Loader2 className="w-5 h-5 animate-spin" /> Processing Order...
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 className="w-5 h-5" /> Confirm Payment
+                  </>
+                )}
               </button>
             </div>
           </div>
@@ -1308,7 +1358,7 @@ export default function POSPage() {
                 <div className="text-[10px] font-normal text-black mt-2 space-y-0.5 leading-normal">
                   <p>{new Date().toLocaleDateString('en-GB')} &nbsp;•&nbsp; {new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</p>
                   <p>Inv: {completedInvoiceId} &nbsp;•&nbsp; Cashier: {posContext.cashierName}</p>
-                  {customerPhone && <p>Customer: {customerPhone}</p>}
+                  {getReceiptCustomerDisplay() && <p>Customer: {getReceiptCustomerDisplay()}</p>}
                 </div>
               </div>
 
