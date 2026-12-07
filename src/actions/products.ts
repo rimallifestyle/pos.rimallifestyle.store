@@ -3,6 +3,7 @@
 import connectToDatabase from '@/lib/rimal-db';
 import Product from '@/models/Product';
 import Inventory from '@/models/Inventory';
+import Transfer from '@/models/Transfer';
 import { sendProductAddedPushNotification, sendProductDeletedPushNotification } from '@/lib/onesignal';
 
 export async function searchProducts(query: string) {
@@ -118,9 +119,11 @@ export async function getProductSummaries() {
       let totalStock = 0;
       if (p.variants && p.variants.length > 0) {
         totalStock = p.variants.reduce((acc: number, v: any) => {
-          const invItem = productInventory.find((i: any) => i.sku === v.sku);
-          const qty = invItem ? invItem.quantity : (v.quantity !== undefined ? v.quantity : 0);
-          return acc + (Number(qty) || 0);
+          const whItem = productInventory.find((i: any) => i.sku === v.sku && (i.outletId === null || i.outletId === undefined));
+          const outletItems = productInventory.filter((i: any) => i.sku === v.sku && i.outletId !== null && i.outletId !== undefined);
+          const whQty = whItem ? (Number(whItem.quantity) || 0) : (v.quantity !== undefined ? (Number(v.quantity) || 0) : 0);
+          const outletQty = outletItems.reduce((s: number, i: any) => s + (Number(i.quantity) || 0), 0);
+          return acc + whQty + outletQty;
         }, 0);
       } else if (p.totalStock !== undefined) {
         totalStock = p.totalStock;
@@ -222,7 +225,7 @@ export async function getProductById(id: string) {
     const product = await Product.findById(id).lean();
     if (!product) return null;
     
-    const inventory = await Inventory.find({ productId: id }).lean();
+    const inventory = await Inventory.find({ productId: id, outletId: null }).lean();
     
     const variants = (product as any).variants.map((v: any) => {
       const inv = inventory.find((i: any) => i.sku === v.sku);
@@ -276,13 +279,22 @@ export async function updateProductWithVariants(id: string, data: any) {
       sku: { $nin: currentSkus }
     });
 
-    // Upsert inventory for each current variant
+    // Upsert master warehouse inventory for each current variant
     for (const v of data.variants) {
       await Inventory.findOneAndUpdate(
         { productId: id, sku: v.sku, outletId: null },
         { $set: { quantity: Number(v.quantity) || 0, lastRestocked: new Date() } },
         { upsert: true }
       );
+
+      // Remove stale outlet inventory records that were NOT created by an explicit Transfer dispatch
+      const outletInvs = await Inventory.find({ productId: id, sku: v.sku, outletId: { $ne: null } }).lean();
+      for (const oInv of outletInvs as any[]) {
+        const hasTransfer = await Transfer.exists({ destinationOutletId: oInv.outletId, 'items.sku': v.sku });
+        if (!hasTransfer) {
+          await Inventory.deleteOne({ _id: oInv._id });
+        }
+      }
     }
     
     return { success: true };

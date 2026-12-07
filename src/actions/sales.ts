@@ -43,41 +43,45 @@ export async function deleteSale(id: string) {
           product = await Product.findOne({ 'variants.sku': item.sku });
         }
 
-        // Restock Product variant
-        if (product && product.variants) {
-          const variant = product.variants.find((v: any) => v.sku === item.sku);
-          if (variant) {
-            variant.quantity = (Number(variant.quantity) || 0) + qty;
-          }
-          product.totalStock = product.variants.reduce(
-            (acc: number, curr: any) => acc + (Number(curr.quantity) || 0),
-            0
-          );
-          await product.save();
-        }
+        const outletInv = (sale.outletId && item.sku)
+          ? await Inventory.findOne({ sku: item.sku, outletId: sale.outletId })
+          : null;
 
-        // Restock Inventory
-        if (item.sku) {
-          const invFilter: any = { sku: item.sku };
-          if (sale.outletId) {
-            invFilter.outletId = sale.outletId;
-          } else {
-            invFilter.outletId = null;
+        if (outletInv) {
+          outletInv.quantity = (Number(outletInv.quantity) || 0) + qty;
+          outletInv.lastRestocked = new Date();
+          await outletInv.save();
+        } else {
+          // Restock Product variant & Master Inventory (outletId: null)
+          let updatedVariantQty = qty;
+          if (product && product.variants) {
+            const variant = product.variants.find((v: any) => v.sku === item.sku);
+            if (variant) {
+              variant.quantity = (Number(variant.quantity) || 0) + qty;
+              updatedVariantQty = variant.quantity;
+            }
+            product.totalStock = product.variants.reduce(
+              (acc: number, curr: any) => acc + (Number(curr.quantity) || 0),
+              0
+            );
+            await product.save();
           }
 
-          const inv = await Inventory.findOne(invFilter);
-          if (inv) {
-            inv.quantity = (Number(inv.quantity) || 0) + qty;
-            inv.lastRestocked = new Date();
-            await inv.save();
-          } else if (product) {
-            await Inventory.create({
-              productId: product._id,
-              sku: item.sku,
-              outletId: sale.outletId || null,
-              quantity: qty,
-              lastRestocked: new Date()
-            });
+          if (item.sku) {
+            const whInv = await Inventory.findOne({ sku: item.sku, outletId: null });
+            if (whInv) {
+              whInv.quantity = (Number(whInv.quantity) || 0) + qty;
+              whInv.lastRestocked = new Date();
+              await whInv.save();
+            } else if (product) {
+              await Inventory.create({
+                productId: product._id,
+                sku: item.sku,
+                outletId: null,
+                quantity: updatedVariantQty,
+                lastRestocked: new Date()
+              });
+            }
           }
         }
       }

@@ -151,6 +151,15 @@ export async function adjustWarehouseStock(data: {
       { upsert: true, new: true }
     );
 
+    // Clean up any stale non-transferred outlet inventory record so POS reflects the adjusted stock
+    const outletInvs = await Inventory.find({ productId, sku, outletId: { $ne: null } }).lean();
+    for (const oInv of outletInvs as any[]) {
+      const hasTransfer = await Transfer.exists({ destinationOutletId: oInv.outletId, 'items.sku': sku });
+      if (!hasTransfer) {
+        await Inventory.deleteOne({ _id: oInv._id });
+      }
+    }
+
     // Synchronize variant quantity inside the Product document
     const product = await Product.findById(productId);
     if (product && product.variants) {

@@ -81,23 +81,24 @@ export async function getPosProducts(outletId?: string | null) {
 
     const products = await Product.find({ isActive: true }).lean();
     
-    // Determine inventory query (global vs specific outlet)
-    let inventoryQuery: any = {};
-    if (targetOutletId) {
-      inventoryQuery.outletId = targetOutletId;
-    } else {
-      inventoryQuery.outletId = null; // Master warehouse
-    }
-    
-    const inventory = await Inventory.find(inventoryQuery).lean();
+    // Fetch outlet-specific inventory (if user belongs to an outlet) AND master warehouse inventory
+    const [outletInventory, warehouseInventory] = await Promise.all([
+      targetOutletId ? Inventory.find({ outletId: targetOutletId }).lean() : Promise.resolve([]),
+      Inventory.find({ outletId: null }).lean()
+    ]);
     
     const posProducts: any[] = [];
     
     for (const p of products) {
       for (const v of (p as any).variants) {
-        const stockItem = inventory.find((i: any) => i.sku === v.sku);
-        // Use inventory quantity if found, otherwise fall back to variant's own quantity field
-        const stock = stockItem ? stockItem.quantity : (v.quantity || 0);
+        const outletStockItem = (outletInventory as any[]).find((i: any) => i.sku === v.sku);
+        const whStockItem = (warehouseInventory as any[]).find((i: any) => i.sku === v.sku);
+        // Priority: explicit outlet allocation -> master warehouse inventory -> variant's own quantity field
+        const stock = outletStockItem
+          ? outletStockItem.quantity
+          : whStockItem
+            ? whStockItem.quantity
+            : (v.quantity || 0);
         
         const hasColor = v.color && v.color !== 'Standard' && v.color !== 'Default' && v.color.trim() !== '';
         const hasSize = v.size && v.size.trim() !== '';
@@ -166,7 +167,7 @@ export async function saveSale(data: any) {
     // Create Sale invoiceId
     const invoiceId = `INV-${Math.floor(100000 + Math.random() * 900000)}`;
     
-    // Decrease stock for each sold item across Product.variants, Product.totalStock, and Inventory
+    // Decrease stock for each sold item
     for (const item of data.items) {
       const soldQty = Number(item.quantity) || 1;
 
@@ -179,48 +180,30 @@ export async function saveSale(data: any) {
         product = await Product.findOne({ 'variants.sku': item.sku });
       }
 
-      let variantFound: any = null;
-      if (product && product.variants) {
-        variantFound = product.variants.find((v: any) => v.sku === item.sku);
-        if (variantFound) {
-          variantFound.quantity = Math.max(0, (Number(variantFound.quantity) || 0) - soldQty);
-        }
-        // Recalculate totalStock
-        product.totalStock = product.variants.reduce(
-          (acc: number, curr: any) => acc + (Number(curr.quantity) || 0),
-          0
-        );
-        await product.save();
-      }
+      // Check if this SKU has an explicit outlet inventory allocation (from warehouse dispatch)
+      const outletInv = outletId ? await Inventory.findOne({ sku: item.sku, outletId }) : null;
 
-      // 2. Update Inventory record for this outlet (or master warehouse if outletId is null)
-      if (outletId) {
-        const outletInv = await Inventory.findOne({ sku: item.sku, outletId });
-        if (outletInv) {
-          outletInv.quantity = Math.max(0, (Number(outletInv.quantity) || 0) - soldQty);
-          outletInv.lastRestocked = new Date();
-          await outletInv.save();
-        } else {
-          // If no outlet inventory existed, create one with remaining variant stock
-          if (product) {
-            await Inventory.create({
-              productId: product._id,
-              sku: item.sku,
-              outletId: outletId,
-              quantity: variantFound ? variantFound.quantity : 0,
-              lastRestocked: new Date()
-            });
-          }
-          // Also decrement master warehouse if it exists
-          const whInv = await Inventory.findOne({ sku: item.sku, outletId: null });
-          if (whInv) {
-            whInv.quantity = Math.max(0, (Number(whInv.quantity) || 0) - soldQty);
-            whInv.lastRestocked = new Date();
-            await whInv.save();
-          }
-        }
+      if (outletInv) {
+        // Dispatched outlet stock mode: deduct ONLY from this outlet's inventory
+        outletInv.quantity = Math.max(0, (Number(outletInv.quantity) || 0) - soldQty);
+        outletInv.lastRestocked = new Date();
+        await outletInv.save();
       } else {
-        // Master warehouse sale
+        // Unified / master stock mode: deduct from Product.variants, Product.totalStock, and Master Inventory (outletId: null)
+        // Do NOT create a separate outlet Inventory doc here, so editing product/warehouse stock stays in sync with POS.
+        let variantFound: any = null;
+        if (product && product.variants) {
+          variantFound = product.variants.find((v: any) => v.sku === item.sku);
+          if (variantFound) {
+            variantFound.quantity = Math.max(0, (Number(variantFound.quantity) || 0) - soldQty);
+          }
+          product.totalStock = product.variants.reduce(
+            (acc: number, curr: any) => acc + (Number(curr.quantity) || 0),
+            0
+          );
+          await product.save();
+        }
+
         const whInv = await Inventory.findOne({ sku: item.sku, outletId: null });
         if (whInv) {
           whInv.quantity = Math.max(0, (Number(whInv.quantity) || 0) - soldQty);
@@ -324,7 +307,7 @@ export async function processReturn(invoiceId: string) {
     sale.status = 'REFUNDED';
     await sale.save();
     
-    // Restock items in both Product.variants, Product.totalStock, and Inventory
+    // Restock items back to whichever inventory pool they were sold from
     for (const item of (sale.items || [])) {
       const returnQty = Number(item.quantity) || 1;
       
@@ -336,40 +319,44 @@ export async function processReturn(invoiceId: string) {
         product = await Product.findOne({ 'variants.sku': item.sku });
       }
 
-      if (product && product.variants) {
-        const variant = product.variants.find((v: any) => v.sku === item.sku);
-        if (variant) {
-          variant.quantity = (Number(variant.quantity) || 0) + returnQty;
-        }
-        product.totalStock = product.variants.reduce(
-          (acc: number, curr: any) => acc + (Number(curr.quantity) || 0),
-          0
-        );
-        await product.save();
-      }
+      const outletInv = (sale.outletId && item.sku)
+        ? await Inventory.findOne({ sku: item.sku, outletId: sale.outletId })
+        : null;
 
-      // Restock Inventory record
-      if (item.sku) {
-        const invFilter: any = { sku: item.sku };
-        if (sale.outletId) {
-          invFilter.outletId = sale.outletId;
-        } else {
-          invFilter.outletId = null;
+      if (outletInv) {
+        outletInv.quantity = (Number(outletInv.quantity) || 0) + returnQty;
+        outletInv.lastRestocked = new Date();
+        await outletInv.save();
+      } else {
+        let updatedVariantQty = returnQty;
+        if (product && product.variants) {
+          const variant = product.variants.find((v: any) => v.sku === item.sku);
+          if (variant) {
+            variant.quantity = (Number(variant.quantity) || 0) + returnQty;
+            updatedVariantQty = variant.quantity;
+          }
+          product.totalStock = product.variants.reduce(
+            (acc: number, curr: any) => acc + (Number(curr.quantity) || 0),
+            0
+          );
+          await product.save();
         }
 
-        const inv = await Inventory.findOne(invFilter);
-        if (inv) {
-          inv.quantity = (Number(inv.quantity) || 0) + returnQty;
-          inv.lastRestocked = new Date();
-          await inv.save();
-        } else if (product) {
-          await Inventory.create({
-            productId: product._id,
-            sku: item.sku,
-            outletId: sale.outletId || null,
-            quantity: returnQty,
-            lastRestocked: new Date()
-          });
+        if (item.sku) {
+          const whInv = await Inventory.findOne({ sku: item.sku, outletId: null });
+          if (whInv) {
+            whInv.quantity = (Number(whInv.quantity) || 0) + returnQty;
+            whInv.lastRestocked = new Date();
+            await whInv.save();
+          } else if (product) {
+            await Inventory.create({
+              productId: product._id,
+              sku: item.sku,
+              outletId: null,
+              quantity: updatedVariantQty,
+              lastRestocked: new Date()
+            });
+          }
         }
       }
     }
