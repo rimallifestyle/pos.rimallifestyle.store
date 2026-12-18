@@ -1577,44 +1577,105 @@ export default function POSPage() {
       {/* --- END OF DAY MODAL --- */}
       {showEndOfDayModal && endOfDayReport && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/60 backdrop-blur-md p-4 print:relative print:inset-auto print:bg-transparent print:p-0 print:block">
-          <div className="bg-white rounded-[24px] p-6 sm:p-8 w-full max-w-[400px] shadow-2xl relative flex flex-col items-center animate-in fade-in zoom-in duration-200 print:shadow-none print:p-0 print:block">
+          <div className="bg-white rounded-[24px] p-6 sm:p-8 w-full max-w-[400px] max-h-[90vh] overflow-y-auto shadow-2xl relative flex flex-col items-center animate-in fade-in zoom-in duration-200 print:shadow-none print:p-0 print:max-h-none print:overflow-visible print:block">
             <h2 className="text-[22px] font-black text-gray-900 mb-6 print:hidden">End of Day Z-Report</h2>
             
             <style type="text/css" media="print">
               {`
-                @page { size: portrait; margin: 0; }
-                body { margin: 0; padding: 0; background: white; }
-                .print-area { width: 80mm !important; max-width: 80mm !important; margin: 0 auto !important; padding: 0mm 5mm !important; border: none !important; box-shadow: none !important; page-break-inside: avoid !important; break-inside: avoid !important; overflow: hidden !important; }
+                @page { size: 80mm auto; margin: 0mm !important; }
+                html, body { 
+                  margin: 0 !important; 
+                  padding: 0 !important; 
+                  background: #ffffff !important; 
+                  -webkit-print-color-adjust: exact !important;
+                  print-color-adjust: exact !important;
+                  font-family: Arial, "Helvetica Neue", Helvetica, sans-serif !important;
+                }
+                .print-area, .print-area * { 
+                  font-family: Arial, "Helvetica Neue", Helvetica, sans-serif !important;
+                  -webkit-font-smoothing: antialiased !important;
+                }
+                .print-area { 
+                  box-sizing: border-box !important;
+                  width: 72mm !important; 
+                  max-width: 72mm !important; 
+                  margin: 0 auto !important; 
+                  padding: 5mm 5mm 8mm 5mm !important; 
+                  border: none !important; 
+                  box-shadow: none !important; 
+                  color: #000000 !important;
+                }
+                .print-area * {
+                  color: #000000 !important;
+                  box-shadow: none !important;
+                  text-shadow: none !important;
+                }
               `}
             </style>
             
-            <div className="print-area w-full bg-white p-6 rounded-lg font-mono text-[12px] font-bold text-black border border-black shadow-inner mb-6 print:mb-0 relative overflow-hidden">
-              <div className="text-center mb-4 border-b-2 border-dashed border-black pb-4">
-                <h3 className="text-[18px] font-black text-black font-sans tracking-widest uppercase">{posContext.outletName}</h3>
-                <p>{posContext.outletLocation}</p>
-                <p>Z-REPORT</p>
-                <p>Date: {new Date().toLocaleDateString()}</p>
-                <p>Printed: {new Date().toLocaleTimeString()}</p>
+            <div 
+              style={{ fontFamily: 'Arial, "Helvetica Neue", Helvetica, sans-serif' }}
+              className="print-area w-full bg-white p-6 rounded-2xl text-[12px] text-black border border-gray-100 shadow-sm mb-6 print:mb-0 print:border-none print:shadow-none relative overflow-hidden"
+            >
+              <div className="text-center pb-3 mb-3 border-b border-black/25">
+                <h3 className="text-[16px] font-bold text-black tracking-widest uppercase leading-tight">{posContext.outletName}</h3>
+                <p className="text-[11px] font-normal text-black mt-0.5">{posContext.outletLocation}</p>
+                <p className="text-[11px] font-bold text-black mt-1 tracking-wider">Z-REPORT</p>
+                <p className="text-[10px] font-normal text-black mt-1">
+                  Date: {new Date().toLocaleDateString('en-GB')} &nbsp;•&nbsp; {new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                </p>
               </div>
               
-              <div className="space-y-2 border-b-2 border-dashed border-black pb-4 mb-4">
-                <div className="flex justify-between"><span>Transactions:</span><span>{endOfDayReport.transactionsCount}</span></div>
-                <div className="flex justify-between"><span>Refunds:</span><span>{endOfDayReport.refundsCount}</span></div>
-                <div className="flex justify-between"><span>Total Discounts:</span><span>{endOfDayReport.totalDiscounts}</span></div>
+              <div className="space-y-1.5 border-b border-black/25 pb-3 mb-3 text-[11px] font-normal">
+                <div className="flex justify-between"><span>Transactions</span><span>{endOfDayReport.transactionsCount}</span></div>
+                <div className="flex justify-between"><span>Refunds</span><span>{endOfDayReport.refundsCount}</span></div>
+                <div className="flex justify-between"><span>Total Discounts</span><span>Tk {endOfDayReport.totalDiscounts}</span></div>
               </div>
               
-              <div className="space-y-1 border-b-2 border-dashed border-black pb-4 mb-4">
-                <div className="flex justify-between"><span>Total Cash:</span><span>{endOfDayReport.totalCash}</span></div>
-                <div className="flex justify-between"><span>Total Card:</span><span>{endOfDayReport.totalCard}</span></div>
-                <div className="flex justify-between text-red-600"><span>Total Refunded:</span><span>-{endOfDayReport.totalRefunds}</span></div>
+              <div className="space-y-1.5 border-b border-black/25 pb-3 mb-3 text-[11px] font-normal">
+                <div className="flex justify-between"><span>Total Cash</span><span>Tk {endOfDayReport.totalCash}</span></div>
+                <div className="flex justify-between"><span>Total Card</span><span>Tk {endOfDayReport.totalCard}</span></div>
+                {endOfDayReport.totalMfs > 0 && (
+                  <div className="flex justify-between"><span>Total MFS</span><span>Tk {endOfDayReport.totalMfs}</span></div>
+                )}
+                <div className="flex justify-between"><span>Total Refunded</span><span>-Tk {endOfDayReport.totalRefunds}</span></div>
               </div>
               
-              <div className="flex justify-between text-[16px] font-black text-black mt-2 pt-2 pb-4 border-t-2 border-dashed border-black">
-                <span>NET TOTAL:</span><span>৳ {endOfDayReport.totalSales - endOfDayReport.totalRefunds}</span>
+              <div className="flex justify-between items-baseline text-[12px] font-medium text-black pt-1 pb-3">
+                <span>NET TOTAL</span>
+                <span>Tk {endOfDayReport.netTotal ?? (endOfDayReport.totalSales - endOfDayReport.totalRefunds)}</span>
               </div>
+
+              {endOfDayReport.returnedItems && endOfDayReport.returnedItems.length > 0 && (
+                <div className="border-t border-black/25 pt-3 pb-2 space-y-2 text-[11px] text-black">
+                  <div className="flex justify-between items-center font-bold uppercase tracking-wide text-[11px]">
+                    <span>Return</span>
+                    <span>{endOfDayReport.totalReturnedQty} pcs</span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {endOfDayReport.returnedItems.map((item: any, idx: number) => (
+                      <div key={item.sku || idx} className="flex justify-between items-start leading-tight">
+                        <div className="pr-2">
+                          <p className="text-[11px] font-normal text-black">
+                            {item.name}{item.variant ? ` (${item.variant})` : ''}
+                          </p>
+                          {item.invoices && item.invoices.length > 0 && (
+                            <p className="text-[9.5px] font-normal text-black/80 mt-0.5">
+                              {item.invoices.join(', ')} • Tk {item.amount}
+                            </p>
+                          )}
+                        </div>
+                        <span className="text-[11px] font-normal text-black shrink-0">
+                          ×{item.quantity}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
               
-              <div className="text-center mt-4">
-                <p className="text-[10px] text-black font-bold">End of Shift</p>
+              <div className="text-center mt-3 pt-2 border-t border-black/25">
+                <p className="text-[10px] text-black font-normal">End of Shift</p>
               </div>
             </div>
 

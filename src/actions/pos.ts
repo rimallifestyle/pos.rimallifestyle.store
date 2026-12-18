@@ -305,6 +305,7 @@ export async function processReturn(invoiceId: string) {
     if (sale.status === 'REFUNDED') return { success: false, error: 'Already refunded' };
     
     sale.status = 'REFUNDED';
+    sale.refundedAt = new Date();
     await sale.save();
     
     // Restock items back to whichever inventory pool they were sold from
@@ -377,46 +378,124 @@ export async function getEndOfDayReport() {
     const user = await User.findById(session.id).lean();
     if (!user) return { success: false, error: 'User not found' };
 
-    // Set today's date range (from midnight to now)
-    const startOfDay = new Date();
-    startOfDay.setHours(0, 0, 0, 0);
-    const endOfDay = new Date();
-    endOfDay.setHours(23, 59, 59, 999);
-
-    const query: any = {
-      createdAt: { $gte: startOfDay, $lte: endOfDay },
-      status: 'COMPLETED'
-    };
-
-    if (user.outletId) {
-      query.outletId = user.outletId;
-    } else {
-      query.outletId = null;
+    // Resolve outlet scope (matching saveSale behavior)
+    let outletId: any = user.outletId || null;
+    if (!outletId) {
+      const activeOutlet = await Outlet.findOne({ isActive: true }).lean();
+      if (activeOutlet) {
+        outletId = activeOutlet._id;
+      }
     }
 
-    const sales = await Sale.find(query).lean();
+    // Set today's date range in Bangladesh Standard Time (UTC+6)
+    const BD_OFFSET_HOURS = 6;
+    const nowUtc = new Date();
+    const nowBd = new Date(nowUtc.getTime() + BD_OFFSET_HOURS * 60 * 60 * 1000);
+    const bdYear = nowBd.getUTCFullYear();
+    const bdMonth = nowBd.getUTCMonth();
+    const bdDate = nowBd.getUTCDate();
+
+    const startOfDay = new Date(Date.UTC(bdYear, bdMonth, bdDate, 0 - BD_OFFSET_HOURS, 0, 0, 0));
+    const endOfDay = new Date(Date.UTC(bdYear, bdMonth, bdDate, 23 - BD_OFFSET_HOURS, 59, 59, 999));
+    const bdDateStr = `${bdYear}-${String(bdMonth + 1).padStart(2, '0')}-${String(bdDate).padStart(2, '0')}`;
+
+    const baseQuery: any = {
+      outletId: outletId || null
+    };
+
+    const sales = await Sale.find({
+      ...baseQuery,
+      createdAt: { $gte: startOfDay, $lte: endOfDay },
+      status: 'COMPLETED'
+    }).lean();
 
     const totalSales = sales.reduce((acc, sale) => acc + (sale.total || 0), 0);
     const totalCash = sales.filter(s => s.paymentMethod === 'CASH').reduce((acc, sale) => acc + (sale.total || 0), 0);
     const totalCard = sales.filter(s => s.paymentMethod === 'CARD').reduce((acc, sale) => acc + (sale.total || 0), 0);
+    const totalMfs = sales.filter(s => s.paymentMethod === 'MFS').reduce((acc, sale) => acc + (sale.total || 0), 0);
     const totalDiscounts = sales.reduce((acc, sale) => acc + (sale.discount || 0), 0);
     
-    // Refunds today
-    const refundQuery = { ...query, status: 'REFUNDED' };
-    const refunds = await Sale.find(refundQuery).lean();
+    // Refunds processed today (covers both same-day sales and previous-day sales returned today)
+    const refunds = await Sale.find({
+      ...baseQuery,
+      status: 'REFUNDED',
+      $or: [
+        { refundedAt: { $gte: startOfDay, $lte: endOfDay } },
+        { refundedAt: { $exists: false }, updatedAt: { $gte: startOfDay, $lte: endOfDay } }
+      ]
+    }).populate('items.productId', 'title variants').lean();
+
     const totalRefunds = refunds.reduce((acc, sale) => acc + (sale.total || 0), 0);
+    // Only prior-day refunds reduce cash beyond completed sales (same-day refunds are already excluded from `sales`)
+    const priorDayRefunds = refunds
+      .filter(r => new Date((r as any).createdAt) < startOfDay)
+      .reduce((acc, sale) => acc + (sale.total || 0), 0);
+    const netTotal = totalSales - priorDayRefunds;
+
+    // Aggregate returned products for today
+    const returnedItemsMap = new Map<string, {
+      name: string;
+      sku: string;
+      variant: string;
+      quantity: number;
+      amount: number;
+      invoices: string[];
+    }>();
+    let totalReturnedQty = 0;
+
+    for (const refSale of refunds as any[]) {
+      for (const item of (refSale.items || [])) {
+        const qty = Number(item.quantity) || 1;
+        totalReturnedQty += qty;
+
+        const prod = item.productId;
+        const title = prod?.title || item.sku || 'Unknown Product';
+        const variantObj = prod?.variants?.find((v: any) => v.sku === item.sku);
+        const variantParts = variantObj
+          ? [
+              variantObj.color && variantObj.color !== 'Standard' && variantObj.color !== 'Default' ? variantObj.color : '',
+              variantObj.size && variantObj.size !== 'Free Size' ? variantObj.size : ''
+            ].filter(Boolean)
+          : [];
+        const variantLabel = variantParts.join(' / ');
+        const key = item.sku || (prod?._id ? prod._id.toString() : title);
+        const itemAmount = (Number(item.priceAtSale) || 0) * qty;
+
+        const existing = returnedItemsMap.get(key);
+        if (existing) {
+          existing.quantity += qty;
+          existing.amount += itemAmount;
+          if (refSale.invoiceId && !existing.invoices.includes(refSale.invoiceId)) {
+            existing.invoices.push(refSale.invoiceId);
+          }
+        } else {
+          returnedItemsMap.set(key, {
+            name: title,
+            sku: item.sku || '',
+            variant: variantLabel,
+            quantity: qty,
+            amount: itemAmount,
+            invoices: refSale.invoiceId ? [refSale.invoiceId] : []
+          });
+        }
+      }
+    }
 
     return {
       success: true,
       report: {
-        date: startOfDay.toISOString().split('T')[0],
+        date: bdDateStr,
         transactionsCount: sales.length,
         refundsCount: refunds.length,
+        totalReturnedQty,
+        returnedItems: JSON.parse(JSON.stringify(Array.from(returnedItemsMap.values()))),
         totalSales,
         totalCash,
         totalCard,
+        totalMfs,
         totalDiscounts,
-        totalRefunds
+        totalRefunds,
+        netTotal
       }
     };
   } catch (error) {

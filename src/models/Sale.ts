@@ -21,6 +21,7 @@ export interface ISale extends Document {
   paymentProvider?: string;
   transactionId?: string;
   status: 'COMPLETED' | 'REFUNDED';
+  refundedAt?: Date;
   createdAt: Date;
 }
 
@@ -45,6 +46,7 @@ const SaleSchema: Schema = new Schema({
     paymentProvider: { type: String },
     transactionId: { type: String },
     status: { type: String, enum: ['COMPLETED', 'REFUNDED'], default: 'COMPLETED' },
+    refundedAt: { type: Date },
   },
   { timestamps: true }
 );
