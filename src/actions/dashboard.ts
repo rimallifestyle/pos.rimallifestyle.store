@@ -116,11 +116,82 @@ export async function getDashboardStats() {
       });
     }
 
+    // 10. Monthly Sales Breakdown & Current Month Resetting Stats (BD Time UTC+6)
+    const monthNamesShort = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const monthNamesFull = [
+      'January', 'February', 'March', 'April', 'May', 'June',
+      'July', 'August', 'September', 'October', 'November', 'December'
+    ];
+
+    const monthMap = new Map<string, { sales: number; orders: number }>();
+    const yearsSet = new Set<number>([bdYear]);
+
+    for (const s of allCompletedSales as any[]) {
+      if (!s.createdAt) continue;
+      const sBd = new Date(new Date(s.createdAt).getTime() + BD_OFFSET_HOURS * 60 * 60 * 1000);
+      const sYear = sBd.getUTCFullYear();
+      const sMonth = sBd.getUTCMonth();
+      const key = `${sYear}-${sMonth}`;
+      yearsSet.add(sYear);
+      const existing = monthMap.get(key) || { sales: 0, orders: 0 };
+      existing.sales += Number(s.total) || 0;
+      existing.orders += 1;
+      monthMap.set(key, existing);
+    }
+
+    const currentMonthKey = `${bdYear}-${bdMonth}`;
+    const currentMonthStats = monthMap.get(currentMonthKey) || { sales: 0, orders: 0 };
+
+    // Last 12 rolling months ending at current month (so prior Dec remains visible in Jan while Jan starts at 0)
+    const last12Months: any[] = [];
+    for (let i = 11; i >= 0; i--) {
+      const d = new Date(Date.UTC(bdYear, bdMonth - i, 1));
+      const y = d.getUTCFullYear();
+      const m = d.getUTCMonth();
+      const key = `${y}-${m}`;
+      const entry = monthMap.get(key) || { sales: 0, orders: 0 };
+      last12Months.push({
+        key,
+        month: monthNamesShort[m],
+        fullMonth: monthNamesFull[m],
+        year: y,
+        label: `${monthNamesShort[m]} '${String(y).slice(-2)}`,
+        sales: entry.sales,
+        orders: entry.orders,
+        isCurrent: y === bdYear && m === bdMonth
+      });
+    }
+
+    // Full Jan-Dec breakdown per year (descending year order)
+    const availableYears = Array.from(yearsSet).sort((a, b) => b - a);
+    const monthlyByYear: Record<number, any[]> = {};
+    for (const y of availableYears) {
+      monthlyByYear[y] = monthNamesShort.map((shortName, m) => {
+        const key = `${y}-${m}`;
+        const entry = monthMap.get(key) || { sales: 0, orders: 0 };
+        return {
+          key,
+          month: shortName,
+          fullMonth: monthNamesFull[m],
+          year: y,
+          label: shortName,
+          sales: entry.sales,
+          orders: entry.orders,
+          isCurrent: y === bdYear && m === bdMonth
+        };
+      });
+    }
+
     return {
       success: true,
       stats: {
         todaySales,
         todayOrders,
+        currentMonthSales: currentMonthStats.sales,
+        currentMonthOrders: currentMonthStats.orders,
+        currentMonthName: monthNamesFull[bdMonth],
+        currentMonthShort: monthNamesShort[bdMonth],
+        currentYear: bdYear,
         totalRevenue,
         totalOrders,
         pendingTransfers,
@@ -130,7 +201,10 @@ export async function getDashboardStats() {
         totalStock,
         lowStockCount,
         recentMovements,
-        weeklyTrend
+        weeklyTrend,
+        last12Months,
+        availableYears,
+        monthlyByYear
       }
     };
   } catch (error: any) {

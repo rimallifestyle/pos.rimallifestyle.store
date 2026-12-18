@@ -4,7 +4,7 @@ import React, { useEffect, useRef } from 'react';
 import gsap from 'gsap';
 import RimalCard from '@/components/rimal-ui/RimalCard';
 import RimalTopBar from '@/components/rimal-ui/RimalTopBar';
-import { Package, Warehouse, Store, AlertTriangle, Banknote, ShoppingCart, ArrowRightLeft, CreditCard, Box, TrendingUp, Search, Plus, Filter, Download, LogOut, Users } from 'lucide-react';
+import { Package, Warehouse, Store, AlertTriangle, Banknote, ShoppingCart, ArrowRightLeft, CreditCard, Box, TrendingUp, Search, Plus, Filter, Download, LogOut, Users, Calendar } from 'lucide-react';
 import Link from 'next/link';
 import { getDashboardStats } from '@/actions/dashboard';
 
@@ -13,6 +13,11 @@ export default function DashboardPage() {
   const [dynStats, setDynStats] = React.useState({
     todaySales: 0,
     todayOrders: 0,
+    currentMonthSales: 0,
+    currentMonthOrders: 0,
+    currentMonthName: '',
+    currentMonthShort: '',
+    currentYear: new Date().getFullYear(),
     totalRevenue: 0,
     totalOrders: 0,
     pendingTransfers: 0,
@@ -22,8 +27,12 @@ export default function DashboardPage() {
     totalStock: 0,
     lowStockCount: 0,
     recentMovements: [] as any[],
-    weeklyTrend: [] as any[]
+    weeklyTrend: [] as any[],
+    last12Months: [] as any[],
+    availableYears: [] as number[],
+    monthlyByYear: {} as Record<number, any[]>
   });
+  const [monthlyView, setMonthlyView] = React.useState<'rolling' | number>('rolling');
   const [isLoading, setIsLoading] = React.useState(true);
 
   React.useEffect(() => {
@@ -65,7 +74,7 @@ export default function DashboardPage() {
       />
 
       {/* Mini Stats (Top Row) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 mb-8 sm:mb-12">
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 sm:gap-6 mb-8 sm:mb-12">
         <Link href="/sales" className="block">
           <RimalCard className="animate-on-load hover:-translate-y-1 hover:shadow-[0_15px_40px_-10px_rgba(0,0,0,0.08)] cursor-pointer flex flex-col items-center justify-center text-center py-6 sm:py-8 h-full transition-all">
             <div className="w-12 sm:w-14 h-12 sm:h-14 rounded-full flex items-center justify-center bg-[#33040D]/5 text-[#33040D] mb-3 sm:mb-4">
@@ -75,6 +84,23 @@ export default function DashboardPage() {
             <h3 className="text-[15px] sm:text-[17px] font-black text-[#33040D]">
               {isLoading ? '...' : `৳ ${dynStats.todaySales.toLocaleString()}`}
             </h3>
+          </RimalCard>
+        </Link>
+
+        <Link href="/sales" className="block">
+          <RimalCard className="animate-on-load hover:-translate-y-1 hover:shadow-[0_15px_40px_-10px_rgba(0,0,0,0.08)] cursor-pointer flex flex-col items-center justify-center text-center py-6 sm:py-8 h-full transition-all border border-[#33040D]/10">
+            <div className="w-12 sm:w-14 h-12 sm:h-14 rounded-full flex items-center justify-center bg-[#33040D]/10 text-[#33040D] mb-3 sm:mb-4">
+              <Calendar className="w-5 sm:w-6 h-5 sm:h-6" strokeWidth={2.5} />
+            </div>
+            <p className="text-[13px] sm:text-[14px] font-bold text-gray-900 mb-0.5 sm:mb-1">
+              {dynStats.currentMonthShort ? `${dynStats.currentMonthShort} Sales` : 'This Month'}
+            </p>
+            <h3 className="text-[15px] sm:text-[17px] font-black text-[#33040D]">
+              {isLoading ? '...' : `৳ ${dynStats.currentMonthSales.toLocaleString()}`}
+            </h3>
+            <span className="text-[11px] font-semibold text-gray-400 mt-0.5">
+              {isLoading ? '' : `${dynStats.currentMonthOrders} orders`}
+            </span>
           </RimalCard>
         </Link>
         
@@ -185,6 +211,155 @@ export default function DashboardPage() {
               </div>
 
             </div>
+          </div>
+
+          {/* Monthly Sales Overview (Per-Month Sales with Automatic Monthly Reset) */}
+          <div className="animate-on-load">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
+              <div>
+                <h2 className="text-[20px] font-bold text-gray-900 flex items-center gap-2">
+                  Monthly Sales <span className="text-lg">📊</span>
+                </h2>
+                <p className="text-[12px] text-gray-500 font-medium mt-0.5">
+                  Each month starts fresh from ৳ 0 on the 1st • Active: {dynStats.currentMonthName || 'Current Month'} {dynStats.currentYear}
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5 bg-gray-100 p-1 rounded-full self-start sm:self-auto">
+                <button
+                  type="button"
+                  onClick={() => setMonthlyView('rolling')}
+                  className={`px-3 py-1 rounded-full text-[11px] font-bold transition-all cursor-pointer ${
+                    monthlyView === 'rolling'
+                      ? 'bg-[#33040D] text-white shadow-xs'
+                      : 'text-gray-600 hover:text-gray-900'
+                  }`}
+                >
+                  Last 12 Months
+                </button>
+                {(dynStats.availableYears || []).map((yr: number) => (
+                  <button
+                    key={yr}
+                    type="button"
+                    onClick={() => setMonthlyView(yr)}
+                    className={`px-3 py-1 rounded-full text-[11px] font-bold transition-all cursor-pointer ${
+                      monthlyView === yr
+                        ? 'bg-[#33040D] text-white shadow-xs'
+                        : 'text-gray-600 hover:text-gray-900'
+                    }`}
+                  >
+                    {yr}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <RimalCard className="!p-5 sm:!p-7">
+              {(() => {
+                const monthsList =
+                  monthlyView === 'rolling'
+                    ? (dynStats.last12Months || [])
+                    : (dynStats.monthlyByYear?.[monthlyView] || []);
+                const maxVal = Math.max(...monthsList.map((m: any) => m.sales || 0), 100);
+                const periodTotal = monthsList.reduce((sum: number, m: any) => sum + (m.sales || 0), 0);
+                const periodOrders = monthsList.reduce((sum: number, m: any) => sum + (m.orders || 0), 0);
+
+                return (
+                  <div className="space-y-6">
+                    {/* Summary Header Row */}
+                    <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-gray-100">
+                      <div>
+                        <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">
+                          {dynStats.currentMonthName || 'Current Month'} (Starts Fresh Monthly)
+                        </p>
+                        <div className="flex items-baseline gap-2 mt-0.5">
+                          <h3 className="text-[24px] font-black text-[#33040D]">
+                            {isLoading ? '...' : `৳ ${dynStats.currentMonthSales.toLocaleString()}`}
+                          </h3>
+                          <span className="text-[12px] font-bold text-gray-500">
+                            ({dynStats.currentMonthOrders} orders)
+                          </span>
+                        </div>
+                      </div>
+                      <div className="text-left sm:text-right">
+                        <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">
+                          {monthlyView === 'rolling' ? '12-Month Total' : `${monthlyView} Total`}
+                        </p>
+                        <p className="text-[16px] font-extrabold text-gray-900 mt-0.5">
+                          {isLoading ? '...' : `৳ ${periodTotal.toLocaleString()}`}{' '}
+                          <span className="text-[11px] font-semibold text-gray-400">({periodOrders} orders)</span>
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* 12-Month Bar Chart */}
+                    <div className="h-36 w-full flex items-end justify-between gap-1.5 sm:gap-2.5 pt-6 px-1">
+                      {monthsList.map((m: any) => {
+                        const heightPct = m.sales > 0 ? Math.max(14, Math.round((m.sales / maxVal) * 100)) : 8;
+                        return (
+                          <div key={m.key} className="flex-1 flex flex-col items-center gap-1.5 group relative min-w-0">
+                            <div className="absolute -top-11 bg-gray-900 text-white text-[10px] font-semibold py-1 px-2 rounded-md pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity z-20 whitespace-nowrap shadow-md">
+                              {m.fullMonth} {m.year}: ৳{Number(m.sales || 0).toLocaleString()} ({m.orders || 0} orders)
+                            </div>
+                            <div className="w-full flex items-end justify-center h-28">
+                              <div
+                                style={{ height: `${heightPct}%` }}
+                                className={`w-full max-w-[26px] rounded-t-lg transition-all duration-500 ${
+                                  m.sales > 0
+                                    ? m.isCurrent
+                                      ? 'bg-gradient-to-t from-[#33040D] to-[#9a1530] ring-2 ring-[#33040D]/25 shadow-sm'
+                                      : 'bg-gradient-to-t from-[#33040D]/80 to-[#6a0d20]/80 group-hover:brightness-110'
+                                    : m.isCurrent
+                                      ? 'bg-[#33040D]/15 border border-dashed border-[#33040D]/40'
+                                      : 'bg-gray-100'
+                                }`}
+                              />
+                            </div>
+                            <span className={`text-[10px] font-bold truncate max-w-full ${
+                              m.isCurrent ? 'text-[#33040D]' : 'text-gray-500'
+                            }`}>
+                              {m.month}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Per-Month Exact Sales Grid */}
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 pt-2 border-t border-gray-100">
+                      {monthsList.map((m: any) => (
+                        <div
+                          key={m.key}
+                          className={`rounded-xl p-3 border transition-all ${
+                            m.isCurrent
+                              ? 'bg-[#33040D]/[0.04] border-[#33040D]/30 shadow-2xs'
+                              : m.sales > 0
+                                ? 'bg-gray-50/70 border-gray-200/70'
+                                : 'bg-gray-50/30 border-gray-100'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1 mb-1">
+                            <span className={`text-[11px] font-bold ${m.isCurrent ? 'text-[#33040D]' : 'text-gray-600'}`}>
+                              {m.month} {m.year}
+                            </span>
+                            {m.isCurrent && (
+                              <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded-full bg-[#33040D] text-white">
+                                Now
+                              </span>
+                            )}
+                          </div>
+                          <p className={`text-[14px] font-black ${m.sales > 0 ? 'text-gray-900' : 'text-gray-400'}`}>
+                            ৳ {Number(m.sales || 0).toLocaleString()}
+                          </p>
+                          <p className="text-[10px] font-medium text-gray-400 mt-0.5">
+                            {m.orders || 0} {m.orders === 1 ? 'order' : 'orders'}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
+            </RimalCard>
           </div>
 
           {/* Recent Movement (List View) */}
