@@ -1340,6 +1340,10 @@ export default function POSPage() {
                   box-shadow: none !important;
                   text-shadow: none !important;
                 }
+                .receipt-logo {
+                  filter: invert(1) grayscale(100%) brightness(1.15) contrast(3) !important;
+                  -webkit-filter: invert(1) grayscale(100%) brightness(1.15) contrast(3) !important;
+                }
               `}
             </style>
             <div 
@@ -1348,9 +1352,13 @@ export default function POSPage() {
             >
               {/* Store Header */}
               <div className="text-center pb-3 mb-3 border-b border-black/25">
-                <h3 className="text-[16px] font-bold text-black tracking-widest uppercase leading-tight">
-                  {posContext.outletName}
-                </h3>
+                <div className="w-36 h-12 mx-auto overflow-hidden rounded-lg print:rounded-none mb-1.5 flex items-center justify-center">
+                  <img
+                    src="/Shirt-logo-ai.jpg"
+                    alt={posContext.outletName}
+                    className="w-full h-full object-cover object-center receipt-logo"
+                  />
+                </div>
                 <p className="text-[11px] font-normal text-black mt-0.5">
                   {posContext.outletLocation}
                 </p>
@@ -1610,6 +1618,10 @@ export default function POSPage() {
                   box-shadow: none !important;
                   text-shadow: none !important;
                 }
+                .receipt-logo {
+                  filter: invert(1) grayscale(100%) brightness(1.15) contrast(3) !important;
+                  -webkit-filter: invert(1) grayscale(100%) brightness(1.15) contrast(3) !important;
+                }
               `}
             </style>
             
@@ -1618,7 +1630,13 @@ export default function POSPage() {
               className="print-area w-full bg-white p-6 rounded-2xl text-[12px] text-black border border-gray-100 shadow-sm mb-6 print:mb-0 print:border-none print:shadow-none relative overflow-hidden"
             >
               <div className="text-center pb-3 mb-3 border-b border-black/25">
-                <h3 className="text-[16px] font-bold text-black tracking-widest uppercase leading-tight">{posContext.outletName}</h3>
+                <div className="w-36 h-12 mx-auto overflow-hidden rounded-lg print:rounded-none mb-1.5 flex items-center justify-center">
+                  <img
+                    src="/Shirt-logo-ai.jpg"
+                    alt={posContext.outletName}
+                    className="w-full h-full object-cover object-center receipt-logo"
+                  />
+                </div>
                 <p className="text-[11px] font-normal text-black mt-0.5">{posContext.outletLocation}</p>
                 <p className="text-[11px] font-bold text-black mt-1 tracking-wider">Z-REPORT</p>
                 <p className="text-[10px] font-normal text-black mt-1">
