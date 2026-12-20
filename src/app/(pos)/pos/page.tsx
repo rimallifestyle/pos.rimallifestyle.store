@@ -11,6 +11,7 @@ import { getPosSettings } from '@/actions/settings';
 import { getMembershipTiers, requestCustomerMembership } from '@/actions/memberships';
 import { toast } from 'react-hot-toast';
 import Barcode from 'react-barcode';
+import WebsiteQrCode from '@/components/pos/WebsiteQrCode';
 import { logoutUser } from '@/actions/auth';
 import { useRouter } from 'next/navigation';
 import NotificationBell from '@/components/rimal-ui/NotificationBell';
@@ -1436,6 +1437,8 @@ export default function POSPage() {
                   
                   <p className="text-[10.5px] font-normal text-black mt-1.5">Thank you for shopping at Rimal!</p>
                   <p className="text-[9.5px] font-normal text-black mt-0.5">Please preserve this receipt for exchange</p>
+
+                  <WebsiteQrCode size={84} label="Scan to visit our website" />
                 </div>
               </div>
             </div>
@@ -1694,6 +1697,7 @@ export default function POSPage() {
               
               <div className="text-center mt-3 pt-2 border-t border-black/25">
                 <p className="text-[10px] text-black font-normal">End of Shift</p>
+                <WebsiteQrCode size={84} label="Scan to visit our website" />
               </div>
             </div>
 

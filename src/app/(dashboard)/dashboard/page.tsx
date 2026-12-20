@@ -5,6 +5,7 @@ import gsap from 'gsap';
 import RimalCard from '@/components/rimal-ui/RimalCard';
 import RimalTopBar from '@/components/rimal-ui/RimalTopBar';
 import RegularSalesCalendar, { DailySaleSummary } from '@/components/dashboard/RegularSalesCalendar';
+import DuePaymentsSection, { PreselectedSaleForDue } from '@/components/dashboard/DuePaymentsSection';
 import { Package, Warehouse, Store, AlertTriangle, Banknote, ShoppingCart, ArrowRightLeft, CreditCard, Box, TrendingUp, Search, Plus, Filter, Download, LogOut, Users, Calendar } from 'lucide-react';
 import Link from 'next/link';
 import { getDashboardStats } from '@/actions/dashboard';
@@ -36,6 +37,7 @@ export default function DashboardPage() {
     monthlyByYear: {} as Record<number, any[]>
   });
   const [monthlyView, setMonthlyView] = React.useState<'rolling' | number>('rolling');
+  const [preselectedDueSale, setPreselectedDueSale] = React.useState<PreselectedSaleForDue | null>(null);
   const [isLoading, setIsLoading] = React.useState(true);
 
   React.useEffect(() => {
@@ -403,13 +405,30 @@ export default function DashboardPage() {
                         </p>
                       </div>
                     </div>
-                    <div className="text-right flex-shrink-0 ml-3">
-                      <p className="text-[15px] sm:text-[16px] font-extrabold text-[#33040D]">
-                        ৳ {Number(mov.amount || 0).toLocaleString()}
-                      </p>
-                      <p className="text-[11px] text-gray-400 mt-0.5">
-                        {mov.time ? new Date(mov.time).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }) : ''}
-                      </p>
+                    <div className="text-right flex-shrink-0 ml-3 flex items-center gap-2.5">
+                      <div>
+                        <p className="text-[15px] sm:text-[16px] font-extrabold text-[#33040D]">
+                          ৳ {Number(mov.amount || 0).toLocaleString()}
+                        </p>
+                        <p className="text-[11px] text-gray-400 mt-0.5">
+                          {mov.time ? new Date(mov.time).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }) : ''}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPreselectedDueSale({
+                            id: mov.id,
+                            invoiceId: mov.invoiceId || 'Sale Order',
+                            customerName: mov.customer || 'Walk-in Customer',
+                            amount: Number(mov.amount) || 0,
+                          })
+                        }
+                        className="text-[10px] font-bold px-2.5 py-1 rounded-full border border-[#33040D]/20 text-[#33040D] bg-[#33040D]/[0.04] hover:bg-[#33040D] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+                        title="Add this sale to Due Reminders (does not affect sales totals)"
+                      >
+                        + Due
+                      </button>
                     </div>
                   </div>
                 ))
@@ -422,6 +441,12 @@ export default function DashboardPage() {
               )}
             </div>
           </div>
+
+          {/* Due Reminders (Standalone — Does Not Affect Sales Calculations) */}
+          <DuePaymentsSection
+            preselectedSale={preselectedDueSale}
+            onClearPreselected={() => setPreselectedDueSale(null)}
+          />
 
         </div>
 
