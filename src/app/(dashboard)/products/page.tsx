@@ -4,7 +4,7 @@ import React, { useEffect, useRef } from 'react';
 import gsap from 'gsap';
 import RimalTopBar from '@/components/rimal-ui/RimalTopBar';
 import RimalCard from '@/components/rimal-ui/RimalCard';
-import { Plus, Filter, Download, Package, MoreHorizontal, Edit, Trash2, Loader2, AlertCircle, X } from 'lucide-react';
+import { Plus, Filter, Download, Package, MoreHorizontal, Edit, Trash2, Loader2, AlertCircle, X, ChevronLeft, ChevronRight } from 'lucide-react';
 import Link from 'next/link';
 import { getProductSummaries, deleteProduct } from '@/actions/products';
 import { useState } from 'react';
@@ -12,6 +12,10 @@ import { toast } from 'react-hot-toast';
 
 export default function ProductsPage() {
   const containerRef = useRef<HTMLDivElement>(null);
+  const categoryScrollRef = useRef<HTMLDivElement>(null);
+  const dragStateRef = useRef({ isDown: false, startX: 0, scrollLeft: 0, moved: false });
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
   const [products, setProducts] = useState<any[]>([]);
   const [activeCategory, setActiveCategory] = useState('All');
   const [isLoading, setIsLoading] = useState(true);
@@ -26,6 +30,73 @@ export default function ProductsPage() {
     );
     return ['All', ...uniqueCats];
   }, [products]);
+
+  const updateCategoryScrollButtons = React.useCallback(() => {
+    const el = categoryScrollRef.current;
+    if (!el) return;
+    setCanScrollLeft(el.scrollLeft > 4);
+    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+  }, []);
+
+  useEffect(() => {
+    if (isLoading) return;
+    const el = categoryScrollRef.current;
+    if (!el) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      if (el.scrollWidth <= el.clientWidth) return;
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+        e.preventDefault();
+        el.scrollLeft += e.deltaY;
+      }
+    };
+
+    const raf = requestAnimationFrame(updateCategoryScrollButtons);
+    el.addEventListener('wheel', handleWheel, { passive: false });
+    window.addEventListener('resize', updateCategoryScrollButtons);
+    return () => {
+      cancelAnimationFrame(raf);
+      el.removeEventListener('wheel', handleWheel);
+      window.removeEventListener('resize', updateCategoryScrollButtons);
+    };
+  }, [categories, isLoading, updateCategoryScrollButtons]);
+
+  const scrollCategories = (direction: 'left' | 'right') => {
+    const el = categoryScrollRef.current;
+    if (!el) return;
+    const offset = Math.max(200, Math.round(el.clientWidth * 0.65));
+    el.scrollBy({ left: direction === 'left' ? -offset : offset, behavior: 'smooth' });
+  };
+
+  const handleCategoryMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    const el = categoryScrollRef.current;
+    if (!el) return;
+    dragStateRef.current = {
+      isDown: true,
+      startX: e.pageX - el.offsetLeft,
+      scrollLeft: el.scrollLeft,
+      moved: false,
+    };
+  };
+
+  const handleCategoryMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    const el = categoryScrollRef.current;
+    const state = dragStateRef.current;
+    if (!el || !state.isDown) return;
+    const x = e.pageX - el.offsetLeft;
+    const walk = x - state.startX;
+    if (Math.abs(walk) > 4) {
+      state.moved = true;
+    }
+    if (state.moved) {
+      e.preventDefault();
+      el.scrollLeft = state.scrollLeft - walk;
+    }
+  };
+
+  const handleCategoryMouseUp = () => {
+    dragStateRef.current.isDown = false;
+  };
 
   const filteredProducts = React.useMemo(() => {
     if (activeCategory === 'All') return products;
@@ -99,30 +170,76 @@ export default function ProductsPage() {
         </Link>
       </div>
 
-      {/* Category Filter Pills */}
-      <div className="flex items-center gap-2 md:gap-3 mb-4 md:mb-6 overflow-x-auto pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden animate-on-load">
-        {isLoading ? (
+      {/* Category Filter Pills (Desktop + Mobile Scrollable) */}
+      <div className="relative w-full min-w-0 mb-4 md:mb-6 animate-on-load group">
+        {!isLoading && canScrollLeft && (
           <>
-            <div className="h-9 md:h-10 w-16 rounded-full bg-[#33040D]/20 shrink-0 animate-pulse" />
-            <div className="h-9 md:h-10 w-24 rounded-full bg-white border border-gray-200 shrink-0 animate-pulse" />
-            <div className="h-9 md:h-10 w-28 rounded-full bg-white border border-gray-200 shrink-0 animate-pulse" />
-            <div className="h-9 md:h-10 w-20 rounded-full bg-white border border-gray-200 shrink-0 animate-pulse" />
-          </>
-        ) : (
-          categories.map(cat => (
+            <div className="pointer-events-none hidden md:block absolute left-0 top-0 bottom-2 w-12 bg-gradient-to-r from-[#F4F6FA] via-[#F4F6FA]/85 to-transparent z-10" />
             <button
-              key={cat}
               type="button"
-              onClick={() => setActiveCategory(cat)}
-              className={`whitespace-nowrap shrink-0 px-4 md:px-6 py-2 md:py-2.5 rounded-full text-[12px] md:text-[13px] font-bold transition-all shadow-sm cursor-pointer ${
-                activeCategory === cat
-                  ? 'bg-[#33040D] text-white shadow-[0_4px_10px_rgba(51,4,13,0.25)]'
-                  : 'bg-white text-gray-600 hover:bg-gray-50 hover:text-gray-900 border border-transparent hover:border-gray-200'
-              }`}
+              onClick={() => scrollCategories('left')}
+              aria-label="Scroll categories left"
+              className="hidden md:flex items-center justify-center w-9 h-9 rounded-full bg-white border border-gray-200 text-gray-700 hover:text-[#33040D] hover:border-[#33040D]/30 shadow-md absolute left-1 top-[calc(50%-4px)] -translate-y-1/2 z-20 transition-all cursor-pointer"
             >
-              {cat}
+              <ChevronLeft className="w-4 h-4" />
             </button>
-          ))
+          </>
+        )}
+
+        <div
+          ref={categoryScrollRef}
+          onScroll={updateCategoryScrollButtons}
+          onMouseDown={handleCategoryMouseDown}
+          onMouseMove={handleCategoryMouseMove}
+          onMouseUp={handleCategoryMouseUp}
+          onMouseLeave={handleCategoryMouseUp}
+          className={`flex items-center gap-2 md:gap-3 overflow-x-auto pb-2 touch-pan-x overscroll-x-contain select-none cursor-grab active:cursor-grabbing md:px-1 [scrollbar-width:thin] [scrollbar-color:rgba(51,4,13,0.18)_transparent] [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-[#33040D]/15 hover:[&::-webkit-scrollbar-thumb]:bg-[#33040D]/35 ${
+            canScrollLeft ? 'md:pl-11' : ''
+          } ${canScrollRight ? 'md:pr-11' : ''}`}
+        >
+          {isLoading ? (
+            <>
+              <div className="h-9 md:h-10 w-16 rounded-full bg-[#33040D]/20 shrink-0 animate-pulse" />
+              <div className="h-9 md:h-10 w-24 rounded-full bg-white border border-gray-200 shrink-0 animate-pulse" />
+              <div className="h-9 md:h-10 w-28 rounded-full bg-white border border-gray-200 shrink-0 animate-pulse" />
+              <div className="h-9 md:h-10 w-20 rounded-full bg-white border border-gray-200 shrink-0 animate-pulse" />
+            </>
+          ) : (
+            categories.map(cat => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => {
+                  if (dragStateRef.current.moved) {
+                    dragStateRef.current.moved = false;
+                    return;
+                  }
+                  setActiveCategory(cat);
+                }}
+                className={`whitespace-nowrap shrink-0 px-4 md:px-6 py-2 md:py-2.5 rounded-full text-[12px] md:text-[13px] font-bold transition-all shadow-sm cursor-pointer ${
+                  activeCategory === cat
+                    ? 'bg-[#33040D] text-white shadow-[0_4px_10px_rgba(51,4,13,0.25)]'
+                    : 'bg-white text-gray-600 hover:bg-gray-50 hover:text-gray-900 border border-transparent hover:border-gray-200'
+                }`}
+              >
+                {cat}
+              </button>
+            ))
+          )}
+        </div>
+
+        {!isLoading && canScrollRight && (
+          <>
+            <div className="pointer-events-none hidden md:block absolute right-0 top-0 bottom-2 w-12 bg-gradient-to-l from-[#F4F6FA] via-[#F4F6FA]/85 to-transparent z-10" />
+            <button
+              type="button"
+              onClick={() => scrollCategories('right')}
+              aria-label="Scroll categories right"
+              className="hidden md:flex items-center justify-center w-9 h-9 rounded-full bg-white border border-gray-200 text-gray-700 hover:text-[#33040D] hover:border-[#33040D]/30 shadow-md absolute right-1 top-[calc(50%-4px)] -translate-y-1/2 z-20 transition-all cursor-pointer"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </>
         )}
       </div>
 
