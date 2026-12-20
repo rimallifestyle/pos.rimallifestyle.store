@@ -116,7 +116,36 @@ export async function getDashboardStats() {
       });
     }
 
-    // 10. Monthly Sales Breakdown & Current Month Resetting Stats (BD Time UTC+6)
+    // 10. Daily Sales Map (BD Time UTC+6, keyed by YYYY-MM-DD) for Regular Sales Calendar
+    const pad2 = (n: number) => String(n).padStart(2, '0');
+    const todayDateKey = `${bdYear}-${pad2(bdMonth + 1)}-${pad2(bdDate)}`;
+    const dailySales: Record<string, { sales: number; orders: number; items: number }> = {};
+
+    type LeanSaleItem = { quantity?: number };
+    type LeanCompletedSale = {
+      _id: { toString(): string };
+      invoiceId?: string;
+      outletId?: { name?: string } | null;
+      customerName?: string;
+      paymentMethod?: string;
+      total?: number;
+      items?: LeanSaleItem[];
+      createdAt?: Date | string;
+    };
+
+    for (const s of allCompletedSales as LeanCompletedSale[]) {
+      if (!s.createdAt) continue;
+      const sBd = new Date(new Date(s.createdAt).getTime() + BD_OFFSET_HOURS * 60 * 60 * 1000);
+      const dKey = `${sBd.getUTCFullYear()}-${pad2(sBd.getUTCMonth() + 1)}-${pad2(sBd.getUTCDate())}`;
+      const existing = dailySales[dKey] || { sales: 0, orders: 0, items: 0 };
+      existing.sales += Number(s.total) || 0;
+      existing.orders += 1;
+      existing.items +=
+        s.items?.reduce((acc, i) => acc + (Number(i.quantity) || 1), 0) || s.items?.length || 1;
+      dailySales[dKey] = existing;
+    }
+
+    // 11. Monthly Sales Breakdown & Current Month Resetting Stats (BD Time UTC+6)
     const monthNamesShort = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     const monthNamesFull = [
       'January', 'February', 'March', 'April', 'May', 'June',
@@ -202,6 +231,8 @@ export async function getDashboardStats() {
         lowStockCount,
         recentMovements,
         weeklyTrend,
+        dailySales,
+        todayDateKey,
         last12Months,
         availableYears,
         monthlyByYear
@@ -210,5 +241,65 @@ export async function getDashboardStats() {
   } catch (error: any) {
     console.error('Error fetching dashboard stats:', error);
     return { success: false, error: error.message };
+  }
+}
+
+export async function getDailySalesDetails(dateKey: string) {
+  try {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
+    if (!match) {
+      return { success: false, error: 'Invalid date format', orders: [] };
+    }
+
+    const year = Number(match[1]);
+    const month = Number(match[2]) - 1;
+    const day = Number(match[3]);
+
+    if (month < 0 || month > 11 || day < 1 || day > 31) {
+      return { success: false, error: 'Invalid date value', orders: [] };
+    }
+
+    await dbConnect();
+
+    const BD_OFFSET_HOURS = 6;
+    const dayStart = new Date(Date.UTC(year, month, day, 0 - BD_OFFSET_HOURS, 0, 0, 0));
+    const dayEnd = new Date(Date.UTC(year, month, day, 23 - BD_OFFSET_HOURS, 59, 59, 999));
+
+    const sales = await Sale.find({
+      createdAt: { $gte: dayStart, $lte: dayEnd },
+      status: 'COMPLETED'
+    }, 'total createdAt items customerName paymentMethod invoiceId outletId')
+      .populate('outletId', 'name')
+      .sort({ createdAt: -1 })
+      .lean();
+
+    type LeanDaySaleItem = { quantity?: number };
+    type LeanDaySale = {
+      _id: { toString(): string };
+      invoiceId?: string;
+      outletId?: { name?: string } | null;
+      customerName?: string;
+      paymentMethod?: string;
+      total?: number;
+      items?: LeanDaySaleItem[];
+      createdAt?: Date | string;
+    };
+
+    const orders = (sales as unknown as LeanDaySale[]).map((s) => ({
+      id: s._id.toString(),
+      invoiceId: s.invoiceId || 'Sale Order',
+      outlet: s.outletId?.name || 'Main Branch',
+      amount: Number(s.total) || 0,
+      itemCount: s.items?.reduce((acc, i) => acc + (Number(i.quantity) || 1), 0) || s.items?.length || 1,
+      customer: s.customerName || 'Walk-in Customer',
+      paymentMethod: s.paymentMethod || 'CASH',
+      time: s.createdAt ? new Date(s.createdAt).toISOString() : ''
+    }));
+
+    return { success: true, orders };
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Failed to fetch daily sales details';
+    console.error('Error fetching daily sales details:', error);
+    return { success: false, error: message, orders: [] };
   }
 }

@@ -4,6 +4,7 @@ import React, { useEffect, useRef } from 'react';
 import gsap from 'gsap';
 import RimalCard from '@/components/rimal-ui/RimalCard';
 import RimalTopBar from '@/components/rimal-ui/RimalTopBar';
+import RegularSalesCalendar, { DailySaleSummary } from '@/components/dashboard/RegularSalesCalendar';
 import { Package, Warehouse, Store, AlertTriangle, Banknote, ShoppingCart, ArrowRightLeft, CreditCard, Box, TrendingUp, Search, Plus, Filter, Download, LogOut, Users, Calendar } from 'lucide-react';
 import Link from 'next/link';
 import { getDashboardStats } from '@/actions/dashboard';
@@ -28,6 +29,8 @@ export default function DashboardPage() {
     lowStockCount: 0,
     recentMovements: [] as any[],
     weeklyTrend: [] as any[],
+    dailySales: {} as Record<string, DailySaleSummary>,
+    todayDateKey: '',
     last12Months: [] as any[],
     availableYears: [] as number[],
     monthlyByYear: {} as Record<number, any[]>
@@ -556,6 +559,13 @@ export default function DashboardPage() {
               })()}
             </RimalCard>
           </div>
+
+          {/* Regular Sales Calendar */}
+          <RegularSalesCalendar
+            dailySales={dynStats.dailySales || {}}
+            todayDateKey={dynStats.todayDateKey || ''}
+            isLoading={isLoading}
+          />
 
         </div>
       </div>
