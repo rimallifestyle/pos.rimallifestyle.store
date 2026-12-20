@@ -13,7 +13,24 @@ import { toast } from 'react-hot-toast';
 export default function ProductsPage() {
   const containerRef = useRef<HTMLDivElement>(null);
   const [products, setProducts] = useState<any[]>([]);
+  const [activeCategory, setActiveCategory] = useState('All');
   const [isLoading, setIsLoading] = useState(true);
+
+  const categories = React.useMemo(() => {
+    const uniqueCats = Array.from(
+      new Set<string>(
+        products
+          .map((p: any) => (p.category || '').trim())
+          .filter((c: string) => c.length > 0)
+      )
+    );
+    return ['All', ...uniqueCats];
+  }, [products]);
+
+  const filteredProducts = React.useMemo(() => {
+    if (activeCategory === 'All') return products;
+    return products.filter((p: any) => (p.category || '').trim() === activeCategory);
+  }, [products, activeCategory]);
   
   // Delete Modal State
   const [showDeleteModal, setShowDeleteModal] = useState(false);
@@ -82,6 +99,33 @@ export default function ProductsPage() {
         </Link>
       </div>
 
+      {/* Category Filter Pills */}
+      <div className="flex items-center gap-2 md:gap-3 mb-4 md:mb-6 overflow-x-auto pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden animate-on-load">
+        {isLoading ? (
+          <>
+            <div className="h-9 md:h-10 w-16 rounded-full bg-[#33040D]/20 shrink-0 animate-pulse" />
+            <div className="h-9 md:h-10 w-24 rounded-full bg-white border border-gray-200 shrink-0 animate-pulse" />
+            <div className="h-9 md:h-10 w-28 rounded-full bg-white border border-gray-200 shrink-0 animate-pulse" />
+            <div className="h-9 md:h-10 w-20 rounded-full bg-white border border-gray-200 shrink-0 animate-pulse" />
+          </>
+        ) : (
+          categories.map(cat => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setActiveCategory(cat)}
+              className={`whitespace-nowrap shrink-0 px-4 md:px-6 py-2 md:py-2.5 rounded-full text-[12px] md:text-[13px] font-bold transition-all shadow-sm cursor-pointer ${
+                activeCategory === cat
+                  ? 'bg-[#33040D] text-white shadow-[0_4px_10px_rgba(51,4,13,0.25)]'
+                  : 'bg-white text-gray-600 hover:bg-gray-50 hover:text-gray-900 border border-transparent hover:border-gray-200'
+              }`}
+            >
+              {cat}
+            </button>
+          ))
+        )}
+      </div>
+
       <RimalCard className="animate-on-load !p-0 overflow-hidden" glass>
         {/* Desktop Table View */}
         <div className="hidden md:block overflow-x-auto">
@@ -105,15 +149,27 @@ export default function ProductsPage() {
                     <p className="text-gray-500 font-medium">Loading products...</p>
                   </td>
                 </tr>
-              ) : products.length === 0 ? (
+              ) : filteredProducts.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-20 text-center">
                     <Package className="w-12 h-12 text-gray-300 mx-auto mb-4" />
-                    <p className="text-gray-500 font-medium text-lg">No products found</p>
-                    <Link href="/products/add" className="inline-block mt-4 text-[#33040D] font-bold hover:underline">Add your first product</Link>
+                    <p className="text-gray-500 font-medium text-lg">
+                      {activeCategory === 'All' ? 'No products found' : `No products found in "${activeCategory}"`}
+                    </p>
+                    {activeCategory === 'All' ? (
+                      <Link href="/products/add" className="inline-block mt-4 text-[#33040D] font-bold hover:underline">Add your first product</Link>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setActiveCategory('All')}
+                        className="inline-block mt-4 text-[#33040D] font-bold hover:underline cursor-pointer"
+                      >
+                        Show all products
+                      </button>
+                    )}
                   </td>
                 </tr>
-              ) : products.map((product, idx) => (
+              ) : filteredProducts.map((product, idx) => (
                 <tr key={idx} className="hover:bg-gray-50/50 transition-colors group">
                   <td className="py-4 px-6">
                     <div className="flex items-center gap-4">
@@ -172,16 +228,28 @@ export default function ProductsPage() {
               <Loader2 className="w-8 h-8 animate-spin text-[#33040D] mx-auto mb-3" />
               <p className="text-gray-500 font-medium text-sm">Loading products...</p>
             </div>
-          ) : products.length === 0 ? (
+          ) : filteredProducts.length === 0 ? (
             <div className="py-16 px-4 text-center">
               <Package className="w-12 h-12 text-gray-300 mx-auto mb-3" />
-              <p className="text-gray-500 font-medium text-base">No products found</p>
-              <Link href="/products/add" className="inline-block mt-3 text-[#33040D] font-bold text-sm hover:underline">
-                Add your first product
-              </Link>
+              <p className="text-gray-500 font-medium text-base">
+                {activeCategory === 'All' ? 'No products found' : `No products found in "${activeCategory}"`}
+              </p>
+              {activeCategory === 'All' ? (
+                <Link href="/products/add" className="inline-block mt-3 text-[#33040D] font-bold text-sm hover:underline">
+                  Add your first product
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setActiveCategory('All')}
+                  className="inline-block mt-3 text-[#33040D] font-bold text-sm hover:underline cursor-pointer"
+                >
+                  Show all products
+                </button>
+              )}
             </div>
           ) : (
-            products.map((product, idx) => (
+            filteredProducts.map((product, idx) => (
               <div key={idx} className="p-4 flex flex-col gap-3 hover:bg-gray-50/50 transition-colors">
                 <div className="flex items-start gap-3">
                   <div className="w-16 h-16 rounded-xl overflow-hidden bg-gray-100 shadow-sm border border-gray-200/60 shrink-0">
@@ -241,7 +309,11 @@ export default function ProductsPage() {
         
         {/* Pagination Footer */}
         <div className="border-t border-gray-100 px-4 sm:px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <p className="text-[12px] sm:text-[13px] text-gray-500 font-medium">Showing {products.length} products</p>
+          <p className="text-[12px] sm:text-[13px] text-gray-500 font-medium">
+            {activeCategory === 'All'
+              ? `Showing ${products.length} products`
+              : `Showing ${filteredProducts.length} of ${products.length} products`}
+          </p>
           <div className="flex items-center gap-1.5">
             <button className="w-8 h-8 rounded-full border border-gray-200 flex items-center justify-center text-gray-400 hover:bg-gray-50 hover:text-gray-900 transition-colors shadow-sm">&lt;</button>
             <button className="w-8 h-8 rounded-full bg-[#33040D] text-white font-bold flex items-center justify-center shadow-md text-xs sm:text-sm">1</button>
