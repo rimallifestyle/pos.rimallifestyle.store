@@ -172,12 +172,13 @@ export default function POSPage() {
   const tax = posSettings.vatEnabled ? Math.round(subtotal * (posSettings.vatPercentage / 100)) : 0;
   const total = subtotal + tax - discountValue;
 
-  // Customer label on sales receipt: Name if saved/entered, otherwise Phone number
-  const getReceiptCustomerDisplay = () => {
+  // Customer details on sales receipt: show both customer name (if not placeholder) and phone number
+  const getReceiptCustomerDetails = () => {
+    let name = '';
     if (customerName) {
       const n = customerName.trim();
       const lower = n.toLowerCase();
-      const isPlaceholder = 
+      const isPlaceholder =
         lower === '' ||
         lower === 'walk-in customer' ||
         lower === 'walk in customer' ||
@@ -186,10 +187,11 @@ export default function POSPage() {
         /^customer\s*\d{4}$/i.test(lower);
 
       if (!isPlaceholder) {
-        return n;
+        name = n;
       }
     }
-    return customerPhone ? customerPhone.trim() : '';
+    const phone = customerPhone ? customerPhone.trim() : '';
+    return { name, phone };
   };
 
   const handleAddToCart = (product: any) => {
@@ -1297,7 +1299,7 @@ export default function POSPage() {
       {/* --- RECEIPT MODAL --- */}
       {showReceiptModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/60 backdrop-blur-md p-4 print:relative print:inset-auto print:bg-transparent print:p-0 print:block">
-          <div className="bg-white rounded-[24px] p-6 sm:p-8 w-full max-w-[400px] shadow-2xl relative flex flex-col items-center animate-in fade-in zoom-in duration-200 print:shadow-none print:p-0 print:block">
+          <div className="bg-white rounded-[24px] p-6 sm:p-8 w-full max-w-[400px] max-h-[90vh] overflow-y-auto shadow-2xl relative flex flex-col items-center animate-in fade-in zoom-in duration-200 print:shadow-none print:p-0 print:max-h-none print:overflow-visible print:block">
             <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mb-4 print:hidden">
               <CheckCircle2 className="w-8 h-8 text-green-600" />
             </div>
@@ -1366,8 +1368,16 @@ export default function POSPage() {
                 
                 <div className="text-[10px] font-normal text-black mt-2 space-y-0.5 leading-normal">
                   <p>{new Date().toLocaleDateString('en-GB')} &nbsp;•&nbsp; {new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</p>
-                  <p>Inv: {completedInvoiceId} &nbsp;•&nbsp; Cashier: {posContext.cashierName}</p>
-                  {getReceiptCustomerDisplay() && <p>Customer: {getReceiptCustomerDisplay()}</p>}
+                  <p>Inv: {completedInvoiceId}</p>
+                  {(() => {
+                    const cust = getReceiptCustomerDetails();
+                    return (
+                      <>
+                        {cust.name && <p>Customer: {cust.name}</p>}
+                        {cust.phone && <p>Phone: {cust.phone}</p>}
+                      </>
+                    );
+                  })()}
                 </div>
               </div>
 
@@ -1438,7 +1448,7 @@ export default function POSPage() {
                   <p className="text-[10.5px] font-normal text-black mt-1.5">Thank you for shopping at Rimal!</p>
                   <p className="text-[9.5px] font-normal text-black mt-0.5">Please preserve this receipt for exchange</p>
 
-                  <WebsiteQrCode size={84} label="Scan to visit our website" />
+                  <WebsiteQrCode size={92} label="Scan to visit our website" />
                 </div>
               </div>
             </div>
@@ -1697,7 +1707,7 @@ export default function POSPage() {
               
               <div className="text-center mt-3 pt-2 border-t border-black/25">
                 <p className="text-[10px] text-black font-normal">End of Shift</p>
-                <WebsiteQrCode size={84} label="Scan to visit our website" />
+                <WebsiteQrCode size={92} label="Scan to visit our website" />
               </div>
             </div>
 
