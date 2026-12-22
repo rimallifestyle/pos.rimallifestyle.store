@@ -10,6 +10,7 @@ import {
   getSelectableSalesForDue,
   SelectableSaleDTO,
   setDueReminderStatus,
+  updateDueReminder,
 } from '@/actions/dues';
 import {
   AlertCircle,
@@ -18,6 +19,7 @@ import {
   CheckCircle2,
   Clock,
   Loader2,
+  Pencil,
   Phone,
   Plus,
   RotateCcw,
@@ -69,8 +71,9 @@ export default function DuePaymentsSection({
   const [statusFilter, setStatusFilter] = useState<'PENDING' | 'CLEARED' | 'ALL'>('PENDING');
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  // Add Due Modal State
+  // Add / Edit Due Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingDue, setEditingDue] = useState<DueReminderDTO | null>(null);
   const [availableSales, setAvailableSales] = useState<SelectableSaleDTO[]>([]);
   const [loadingSales, setLoadingSales] = useState(false);
   const [saleSearch, setSaleSearch] = useState('');
@@ -119,6 +122,7 @@ export default function DuePaymentsSection({
   };
 
   const openAddModal = (initialSale?: PreselectedSaleForDue | null) => {
+    setEditingDue(null);
     setSaleSearch('');
     setNote('');
     setDueDate(todayKey);
@@ -144,6 +148,25 @@ export default function DuePaymentsSection({
     loadSalesList('');
   };
 
+  const openEditModal = (due: DueReminderDTO) => {
+    setEditingDue(due);
+    setSaleSearch('');
+    setSelectedSaleIds(due.sales.map((s) => s.saleId));
+    setCustomerName(due.customerName || '');
+    setCustomerPhone(due.customerPhone || '');
+    setDueDate(due.dueDate || todayKey);
+    setCustomAmount(String(due.totalAmount ?? 0));
+    setAmountEdited(true);
+    setNote(due.note || '');
+    setIsModalOpen(true);
+    loadSalesList('');
+  };
+
+  const closeModal = () => {
+    setIsModalOpen(false);
+    setEditingDue(null);
+  };
+
   // Support quick "Mark Due" click from Recent Movement rows
   useEffect(() => {
     if (!preselectedSale) return;
@@ -164,6 +187,39 @@ export default function DuePaymentsSection({
     return () => clearTimeout(timer);
   }, [isModalOpen, saleSearch]);
 
+  // Combine fetched sales with any linked snapshots from the due currently being edited
+  // so older linked sales remain visible and selectable even if outside the recent 120 query.
+  const modalSalesList = useMemo(() => {
+    if (!editingDue || saleSearch.trim().length > 0) return availableSales;
+    const seen = new Set(availableSales.map((s) => s.id));
+    const pinned: SelectableSaleDTO[] = editingDue.sales
+      .filter((s) => !seen.has(s.saleId))
+      .map((s) => ({
+        id: s.saleId,
+        invoiceId: s.invoiceId,
+        customerName: editingDue.customerName,
+        customerPhone: editingDue.customerPhone,
+        amount: s.amount,
+        paymentMethod: 'SAVED',
+        itemCount: 1,
+        createdAt: s.saleDate || '',
+      }));
+    return pinned.length > 0 ? [...pinned, ...availableSales] : availableSales;
+  }, [availableSales, editingDue, saleSearch]);
+
+  const saleAmountMap = useMemo(() => {
+    const map = new Map<string, number>();
+    if (editingDue) {
+      for (const s of editingDue.sales) {
+        map.set(s.saleId, s.amount);
+      }
+    }
+    for (const s of availableSales) {
+      map.set(s.id, s.amount);
+    }
+    return map;
+  }, [availableSales, editingDue]);
+
   const toggleSaleSelection = (sale: SelectableSaleDTO) => {
     setSelectedSaleIds((prev) => {
       const exists = prev.includes(sale.id);
@@ -171,9 +227,7 @@ export default function DuePaymentsSection({
 
       // Auto-sum selected sales unless user manually edited the due amount
       if (!amountEdited) {
-        const nextTotal = availableSales
-          .filter((s) => next.includes(s.id))
-          .reduce((sum, s) => sum + s.amount, 0);
+        const nextTotal = next.reduce((sum, id) => sum + (saleAmountMap.get(id) ?? 0), 0);
         setCustomAmount(next.length > 0 ? String(nextTotal) : '');
       }
 
@@ -190,10 +244,8 @@ export default function DuePaymentsSection({
   };
 
   const selectedSum = useMemo(() => {
-    return availableSales
-      .filter((s) => selectedSaleIds.includes(s.id))
-      .reduce((sum, s) => sum + s.amount, 0);
-  }, [availableSales, selectedSaleIds]);
+    return selectedSaleIds.reduce((sum, id) => sum + (saleAmountMap.get(id) ?? 0), 0);
+  }, [saleAmountMap, selectedSaleIds]);
 
   const handleSaveDue = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -217,6 +269,27 @@ export default function DuePaymentsSection({
     }
 
     setIsSaving(true);
+    if (editingDue) {
+      const res = await updateDueReminder(editingDue.id, {
+        customerName: customerName.trim(),
+        customerPhone: customerPhone.trim(),
+        saleIds: selectedSaleIds,
+        dueDate,
+        totalAmount: parsedAmount ?? selectedSum,
+        note: note.trim(),
+      });
+      setIsSaving(false);
+
+      if (res.success && res.due) {
+        toast.success('Due reminder updated (sales totals unaffected)');
+        closeModal();
+        setDues((prev) => prev.map((d) => (d.id === res.due!.id ? res.due! : d)));
+      } else {
+        toast.error(res.error || 'Failed to update due reminder');
+      }
+      return;
+    }
+
     const res = await createDueReminder({
       customerName: customerName.trim(),
       customerPhone: customerPhone.trim(),
@@ -229,7 +302,7 @@ export default function DuePaymentsSection({
 
     if (res.success && res.due) {
       toast.success('Due reminder added (sales totals unaffected)');
-      setIsModalOpen(false);
+      closeModal();
       await loadDues();
     } else {
       toast.error(res.error || 'Failed to add due reminder');
@@ -537,6 +610,18 @@ export default function DuePaymentsSection({
                       <button
                         type="button"
                         disabled={isBusy}
+                        onClick={() => openEditModal(due)}
+                        aria-label="Edit due reminder"
+                        title="Edit amount & details"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-gray-200 text-[11px] font-bold text-gray-600 hover:text-[#33040D] hover:border-[#33040D]/30 transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        <Pencil className="w-3 h-3" />
+                        Edit
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isBusy}
                         onClick={() => handleDelete(due)}
                         aria-label="Delete due reminder"
                         className="p-1.5 rounded-lg bg-white border border-gray-200 text-gray-400 hover:text-red-500 hover:border-red-300 transition-colors cursor-pointer disabled:opacity-50"
@@ -552,21 +637,25 @@ export default function DuePaymentsSection({
         )}
       </RimalCard>
 
-      {/* Add Due Reminder Modal (Multi-Select Sales) */}
+      {/* Add / Edit Due Reminder Modal (Multi-Select Sales) */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-sm">
           <div className="bg-white rounded-3xl w-full max-w-[560px] max-h-[90vh] overflow-hidden shadow-2xl flex flex-col">
             {/* Modal Header */}
             <div className="px-6 py-5 border-b border-gray-100 flex items-center justify-between">
               <div>
-                <h3 className="text-[18px] font-black text-gray-900">Add Due Reminder</h3>
+                <h3 className="text-[18px] font-black text-gray-900">
+                  {editingDue ? 'Edit Due Reminder' : 'Add Due Reminder'}
+                </h3>
                 <p className="text-[11px] font-medium text-gray-500 mt-0.5">
-                  Select one or multiple sales • Does not affect any sales report or total
+                  {editingDue
+                    ? 'Update due price, customer, date, note, or linked sales'
+                    : 'Select one or multiple sales • Does not affect any sales report or total'}
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setIsModalOpen(false)}
+                onClick={closeModal}
                 className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center text-gray-500 hover:text-gray-900 cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -603,12 +692,12 @@ export default function DuePaymentsSection({
                     <div className="py-6 flex items-center justify-center gap-2 text-[12px] text-gray-400">
                       <Loader2 className="w-4 h-4 animate-spin text-[#33040D]" /> Loading sales...
                     </div>
-                  ) : availableSales.length === 0 ? (
+                  ) : modalSalesList.length === 0 ? (
                     <div className="py-6 text-center text-[12px] text-gray-400">
                       No matching sales found.
                     </div>
                   ) : (
-                    availableSales.map((sale) => {
+                    modalSalesList.map((sale) => {
                       const checked = selectedSaleIds.includes(sale.id);
                       return (
                         <button
@@ -722,6 +811,18 @@ export default function DuePaymentsSection({
                     placeholder={selectedSum > 0 ? String(selectedSum) : '0'}
                     className="w-full px-3 py-2 text-[13px] font-bold text-[#33040D] border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-[#33040D]/15 focus:border-[#33040D]"
                   />
+                  {selectedSaleIds.length > 0 && Number(customAmount || 0) !== selectedSum && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAmountEdited(false);
+                        setCustomAmount(String(selectedSum));
+                      }}
+                      className="text-[10px] font-bold text-[#33040D] hover:underline mt-1 cursor-pointer"
+                    >
+                      Use selected sales total (৳{selectedSum.toLocaleString()})
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -748,7 +849,7 @@ export default function DuePaymentsSection({
               <div className="flex gap-2.5 pt-1">
                 <button
                   type="button"
-                  onClick={() => setIsModalOpen(false)}
+                  onClick={closeModal}
                   className="flex-1 py-2.5 rounded-xl bg-gray-100 text-gray-700 text-[13px] font-bold hover:bg-gray-200 transition-colors cursor-pointer"
                 >
                   Cancel
@@ -758,8 +859,18 @@ export default function DuePaymentsSection({
                   disabled={isSaving}
                   className="flex-1 py-2.5 rounded-xl bg-[#33040D] text-white text-[13px] font-bold shadow-[0_6px_16px_rgba(51,4,13,0.22)] hover:opacity-95 transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
                 >
-                  {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
-                  {isSaving ? 'Saving...' : 'Save Due Reminder'}
+                  {isSaving ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : editingDue ? (
+                    <Check className="w-4 h-4" />
+                  ) : (
+                    <Plus className="w-4 h-4" />
+                  )}
+                  {isSaving
+                    ? 'Saving...'
+                    : editingDue
+                      ? 'Update Due Reminder'
+                      : 'Save Due Reminder'}
                 </button>
               </div>
             </form>

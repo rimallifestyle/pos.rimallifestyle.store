@@ -238,6 +238,124 @@ export async function createDueReminder(input: {
   }
 }
 
+export async function updateDueReminder(
+  id: string,
+  input: {
+    customerName: string;
+    customerPhone?: string;
+    saleIds?: string[];
+    dueDate: string; // YYYY-MM-DD
+    totalAmount: number;
+    note?: string;
+  }
+) {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return { success: false, error: 'Invalid reminder ID' };
+    }
+
+    const customerName = (input.customerName || '').trim();
+    if (!customerName) {
+      return { success: false, error: 'Customer name is required' };
+    }
+
+    const dueDate = parseBdDateKeyToUtcNoon(input.dueDate || '');
+    if (!dueDate) {
+      return { success: false, error: 'Please select a valid due date' };
+    }
+
+    const totalAmount = Number(input.totalAmount);
+    if (!Number.isFinite(totalAmount) || totalAmount < 0) {
+      return { success: false, error: 'Please enter a valid due amount' };
+    }
+
+    await dbConnect();
+
+    const existing = await DueReminder.findById(id).lean() as unknown as LeanDueDoc | null;
+    if (!existing) {
+      return { success: false, error: 'Due reminder not found' };
+    }
+
+    const updateFields: Record<string, unknown> = {
+      customerName,
+      customerPhone: (input.customerPhone || '').trim(),
+      totalAmount,
+      dueDate,
+      note: (input.note || '').trim(),
+    };
+
+    if (input.saleIds) {
+      const uniqueSaleIds = Array.from(
+        new Set(input.saleIds.filter((sid) => mongoose.Types.ObjectId.isValid(sid)))
+      );
+
+      if (uniqueSaleIds.length === 0) {
+        return { success: false, error: 'Please select at least one sale' };
+      }
+
+      const existingMap = new Map<string, { saleId: mongoose.Types.ObjectId; invoiceId: string; amount: number; saleDate?: Date }>();
+      for (const s of existing.sales || []) {
+        existingMap.set(s.saleId.toString(), {
+          saleId: new mongoose.Types.ObjectId(s.saleId.toString()),
+          invoiceId: s.invoiceId || 'Sale',
+          amount: Number(s.amount) || 0,
+          saleDate: s.saleDate ? new Date(s.saleDate) : new Date(),
+        });
+      }
+
+      const missingIds = uniqueSaleIds.filter((sid) => !existingMap.has(sid));
+      if (missingIds.length > 0) {
+        const matchedSales = await Sale.find(
+          { _id: { $in: missingIds } },
+          'invoiceId total createdAt'
+        ).lean();
+
+        type MatchedSale = {
+          _id: { toString(): string };
+          invoiceId?: string;
+          total?: number;
+          createdAt?: Date | string;
+        };
+
+        for (const s of matchedSales as unknown as MatchedSale[]) {
+          existingMap.set(s._id.toString(), {
+            saleId: new mongoose.Types.ObjectId(s._id.toString()),
+            invoiceId: s.invoiceId || 'Sale',
+            amount: Number(s.total) || 0,
+            saleDate: s.createdAt ? new Date(s.createdAt) : new Date(),
+          });
+        }
+      }
+
+      const nextSales = uniqueSaleIds
+        .map((sid) => existingMap.get(sid))
+        .filter((item): item is NonNullable<typeof item> => Boolean(item));
+
+      if (nextSales.length === 0) {
+        return { success: false, error: 'Selected sales could not be found' };
+      }
+
+      updateFields.sales = nextSales;
+    }
+
+    const updated = await DueReminder.findByIdAndUpdate(
+      id,
+      { $set: updateFields },
+      { new: true }
+    ).lean();
+
+    if (!updated) {
+      return { success: false, error: 'Due reminder not found' };
+    }
+
+    return { success: true, due: mapDueDoc(updated as unknown as LeanDueDoc) };
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Failed to update due reminder';
+    console.error('Error updating due reminder:', error);
+    return { success: false, error: message };
+  }
+}
+
 export async function setDueReminderStatus(id: string, status: 'PENDING' | 'CLEARED') {
   try {
     if (!mongoose.Types.ObjectId.isValid(id)) {
