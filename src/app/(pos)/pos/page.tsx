@@ -538,7 +538,7 @@ export default function POSPage() {
 
   if (isLoading) {
     return (
-      <div className="h-full lg:h-[calc(100vh-80px)] flex flex-col lg:flex-row gap-4 lg:gap-6 font-sans relative overflow-hidden animate-pulse">
+      <div className="h-full w-full min-w-0 max-w-full flex flex-col lg:flex-row gap-4 lg:gap-6 font-sans relative overflow-hidden animate-pulse">
         {/* Floating Loading Pill Badge */}
         <div className="absolute top-2 left-1/2 -translate-x-1/2 z-20 bg-white/95 backdrop-blur-md px-4 py-1.5 rounded-full shadow-md border border-gray-200/80 flex items-center gap-2 text-[12px] font-bold text-[#33040D]">
           <Loader2 className="w-3.5 h-3.5 animate-spin text-[#33040D]" />
@@ -546,7 +546,7 @@ export default function POSPage() {
         </div>
 
         {/* Left Column Skeleton */}
-        <div className="flex-1 flex flex-col min-h-[500px] lg:min-h-0 lg:h-full">
+        <div className="flex-1 min-w-0 flex flex-col min-h-[500px] lg:min-h-0 lg:h-full">
           {/* Top Header / Search Skeleton */}
           <div className="flex flex-col md:flex-row md:items-center gap-3 md:gap-4 mb-4 md:mb-6">
             <div className="relative flex-1 w-full h-[48px] md:h-[56px] bg-white rounded-xl md:rounded-[20px] border border-gray-100 flex items-center px-4 gap-3 shadow-sm">
@@ -655,10 +655,10 @@ export default function POSPage() {
 
   return (
     <>
-    <div ref={containerRef} className="h-full lg:h-[calc(100vh-80px)] flex flex-col lg:flex-row gap-4 lg:gap-6 font-sans print:hidden">
+    <div ref={containerRef} className="h-full w-full min-w-0 max-w-full flex flex-col lg:flex-row gap-4 lg:gap-6 font-sans print:hidden">
       
       {/* Left Column - Product Grid */}
-      <div className="flex-1 flex flex-col min-h-[500px] lg:min-h-0 lg:h-full animate-on-load print:hidden">
+      <div className="flex-1 min-w-0 flex flex-col min-h-[500px] lg:min-h-0 lg:h-full animate-on-load print:hidden">
         
         {/* POS Header / Search & Actions */}
         <div className="relative z-30 flex flex-col md:flex-row md:items-center gap-3 md:gap-3.5 mb-4 md:mb-5">
@@ -754,12 +754,21 @@ export default function POSPage() {
         </div>
 
         {/* Categories */}
-        <div className="flex items-center gap-2 md:gap-3 mb-4 md:mb-6 overflow-x-auto pb-2 scrollbar-hide -mx-2 px-2 md:mx-0 md:px-0">
+        <div
+          onWheel={(e) => {
+            const el = e.currentTarget;
+            if (el.scrollWidth <= el.clientWidth) return;
+            if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+              el.scrollLeft += e.deltaY;
+            }
+          }}
+          className="w-full min-w-0 shrink-0 flex items-center gap-2 md:gap-3 mb-4 md:mb-6 overflow-x-auto pb-2 touch-pan-x overscroll-x-contain [scrollbar-width:thin] [scrollbar-color:rgba(51,4,13,0.18)_transparent] [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-[#33040D]/15 hover:[&::-webkit-scrollbar-thumb]:bg-[#33040D]/35"
+        >
           {categories.map(cat => (
             <button 
               key={cat}
               onClick={() => setActiveCategory(cat)}
-              className={`whitespace-nowrap px-4 md:px-6 py-2 md:py-2.5 rounded-full text-[12px] md:text-[13px] font-bold transition-all shadow-sm ${
+              className={`whitespace-nowrap shrink-0 px-4 md:px-6 py-2 md:py-2.5 rounded-full text-[12px] md:text-[13px] font-bold transition-all shadow-sm cursor-pointer ${
                 activeCategory === cat 
                   ? 'bg-[#33040D] text-white shadow-[0_4px_10px_rgba(51,4,13,0.25)]' 
                   : 'bg-white text-gray-600 hover:bg-gray-50 hover:text-gray-900 border border-transparent hover:border-gray-200'
@@ -771,7 +780,7 @@ export default function POSPage() {
         </div>
 
         {/* Product Grid */}
-        <div className="flex-1 overflow-y-auto pr-1 md:pr-2 pb-10">
+        <div className="flex-1 min-w-0 min-h-0 overflow-y-auto pr-1 md:pr-2 pb-10">
           <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3 md:gap-4">
             {filteredProducts.map((product) => (
               <div 
@@ -813,7 +822,7 @@ export default function POSPage() {
       </div>
 
       {/* Right Column - Cart (Receipt) */}
-      <div className="w-full lg:w-[420px] flex-shrink-0 flex flex-col animate-on-load print:hidden min-h-[600px] lg:min-h-0 lg:h-full mt-4 lg:mt-0 pb-10 lg:pb-0">
+      <div className="w-full lg:w-[380px] xl:w-[420px] flex-shrink-0 flex flex-col animate-on-load print:hidden min-h-[600px] lg:min-h-0 lg:h-full mt-4 lg:mt-0 pb-10 lg:pb-0">
         <RimalCard className="flex-1 flex flex-col !p-0 overflow-hidden border lg:border-none shadow-sm lg:shadow-[0_4px_30px_rgb(0,0,0,0.04)]" glass>
           
           {/* Cart Header */}
